@@ -116,6 +116,7 @@ servicios/                Microservicios FastAPI (cada uno con main.py, Dockerfi
 gateway/nginx.conf        Único punto de entrada (puerto 8080): web + /api/... + /ws
 web/                      Página web: HTML, CSS y JavaScript sin librerías (módulos ES)
 tools/                    generar_sintetico.py, a_formato_cic.py, escuchar_eventos.py (prueba de NOTIFY)
+docs/                     Entregables: documento_proyecto.pdf (4 páginas; fuente .html), diagrama_er.png, arquitectura.png
 data/raw/                 CSV de entrada (sintéticos o los originales de CIC-IDS2017)
 data/lake/                Se crea solo: bronze/ silver/ gold/ quarantine/
 ```
