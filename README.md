@@ -215,6 +215,9 @@ instantánea por particiones.
 - **Triggers por sentencia con tablas de transición** (`REFERENCING NEW TABLE`): examinan el lote completo de una vez.
   Un trigger de bloqueo *por fila* se disparaba 27 veces con el mismo efecto y llenaba la auditoría de ruido.
 - **Índices después de la carga masiva**, no antes.
+- **Una caché nunca es la verdad**: `svc-ingesta` recuerda qué particiones diarias ya creó; si la base se recrea con el
+  servicio encendido, esa memoria miente ("no partition of relation flujos found for row"). Ahora, ante ese error,
+  olvida la caché, crea la partición y reintenta una vez.
 - **nginx resuelve los nombres de los servicios en cada petición** (`resolver 127.0.0.11` + variables): si no, guarda la
   IP del arranque y, al recrear un microservicio, el gateway responde 502 hasta reiniciarlo.
 - **Sin partición `DEFAULT`**: un dato fuera de rango falla con un error claro.

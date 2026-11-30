@@ -129,6 +129,15 @@ def _alertas_desde(conn: psycopg.Connection, desde: datetime, ips: set[str]) -> 
             ORDER BY id""", (desde, list(ips))).fetchall()
 
 
+def _copiar(conn: psycopg.Connection, filas: list[tuple]) -> None:
+    with conn.cursor() as cur:
+        # COPY = una sola sentencia para todo el lote: el trigger de reglas se dispara
+        # una vez y ve todas las filas juntas en su tabla de transición.
+        with cur.copy(f"COPY core.flujos ({', '.join(COLUMNAS)}) FROM STDIN") as copia:
+            for fila in filas:
+                copia.write_row(fila)
+
+
 def _insertar(flujos: list[Flujo]) -> RespuestaIngesta:
     inicio = time.perf_counter()
     filas = []
@@ -141,19 +150,25 @@ def _insertar(flujos: list[Flujo]) -> RespuestaIngesta:
         d["src_ip"], d["dst_ip"] = str(f.src_ip), str(f.dst_ip)
         filas.append(tuple(d[c] for c in COLUMNAS))
 
+    dias = {fila[0].date() for fila in filas}
     with pool.connection() as conn:
-        _asegurar_particiones(conn, {fila[0].date() for fila in filas})
+        _asegurar_particiones(conn, dias)
         marca = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
-        try:
-            with conn.cursor() as cur:
-                # COPY = una sola sentencia para todo el lote: el trigger de reglas se dispara
-                # una vez y ve todas las filas juntas en su tabla de transición.
-                with cur.copy(f"COPY core.flujos ({', '.join(COLUMNAS)}) FROM STDIN") as copia:
-                    for fila in filas:
-                        copia.write_row(fila)
-        except (psycopg.errors.RaiseException, psycopg.errors.DataError,
-                psycopg.errors.IntegrityError) as e:
-            raise HTTPException(422, e.diag.message_primary)
+        for intento in (1, 2):
+            try:
+                _copiar(conn, filas)
+                break
+            except psycopg.errors.CheckViolation as e:
+                # "no partition of relation ... found for row": la caché decía que la partición
+                # existía, pero la base se recreó con el servicio encendido. Se olvida la caché
+                # de esos días, se crean de nuevo y se reintenta una vez.
+                if intento == 2 or "no partition" not in (e.diag.message_primary or ""):
+                    raise HTTPException(422, e.diag.message_primary)
+                particiones_listas.difference_update(dias)
+                _asegurar_particiones(conn, dias)
+            except (psycopg.errors.RaiseException, psycopg.errors.DataError,
+                    psycopg.errors.IntegrityError) as e:
+                raise HTTPException(422, e.diag.message_primary)
         alertas = _alertas_desde(conn, marca, {fila[2] for fila in filas})
     return RespuestaIngesta(insertados=len(filas), alertas_nuevas=alertas,
                             milisegundos=round((time.perf_counter() - inicio) * 1000, 1))
