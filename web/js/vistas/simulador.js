@@ -312,7 +312,7 @@ export async function montar(raiz) {
     }
   });
   const bajaB = on("bloqueos", (d) => {
-    evento(`<div class="linea1">${d.activa ? "IP bloqueada" : "IP desbloqueada"}</div><div class="linea2">${esc(d.ip)} · ${esc(d.motivo)}</div>`,
+    evento(`<div class="linea1">${d.activa ? "IP bloqueada" : d.operacion === "DELETE" ? "IP eliminada de la lista" : "IP desbloqueada"}</div><div class="linea2">${esc(d.ip)} · ${esc(d.motivo)}</div>`,
       d.activa ? "bloqueo" : "desbloqueo");
     if (activo && d.ip === activo.ip && d.activa && d.operacion === "INSERT") {
       escena.bloqueo();

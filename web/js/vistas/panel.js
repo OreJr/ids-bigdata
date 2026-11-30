@@ -16,7 +16,7 @@ function itemFeed(d, nuevo = false) {
   if (d.tipo === "bloqueo") {
     li.className = `${d.activa ? "bloqueo" : "desbloqueo"} ${nuevo ? "nuevo" : ""}`;
     li.innerHTML = `<span class="bola"></span>
-      <div><div class="linea1">${d.activa ? "IP bloqueada" : "IP desbloqueada"}</div>
+      <div><div class="linea1">${d.activa ? "IP bloqueada" : d.operacion === "DELETE" ? "IP eliminada de la lista" : "IP desbloqueada"}</div>
       <div class="linea2">${enlaceIp(d.ip)} · ${esc(d.motivo)}</div></div>
       <time>${new Date().toISOString().slice(11, 19)}</time>`;
     return li;
@@ -178,7 +178,7 @@ export async function montar(raiz) {
   });
   const bajaB = on("bloqueos", (d) => {
     mapa.bloqueo(d);
-    if (d.operacion === "INSERT" || d.operacion === "UPDATE") {
+    if (d.operacion) {
       consulta("/panel").then((p) => contar(raiz.querySelector("#k-bloq"), p.ips_bloqueadas)).catch(() => {});
     }
     if (d.operacion === "INSERT" || !d.activa) feed.prepend(itemFeed(d, true));

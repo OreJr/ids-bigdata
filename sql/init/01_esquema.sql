@@ -77,15 +77,31 @@ CREATE UNLOGGED TABLE staging.flujos (
   ack         integer,
   etiqueta    text
 );
+-- ---------------------------------------------------------------------
+--  core: cargas batch y flujos de red (particionados por día)
+-- ---------------------------------------------------------------------
+-- Una fila por cada ejecución de core.sp_cargar_dia. filas_cargadas y
+-- filas_rechazadas son el resultado de ESA carga en el momento en que terminó
+-- (los flujos pueden purgarse después; el historial no debe cambiar).
+CREATE TABLE core.cargas (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  dia               date NOT NULL,
+  estado            text NOT NULL DEFAULT 'en curso' CHECK (estado IN ('en curso', 'ok')),
+  filas_cargadas    bigint NOT NULL DEFAULT 0,
+  filas_rechazadas  bigint NOT NULL DEFAULT 0,
+  inicio            timestamptz NOT NULL DEFAULT now(),
+  fin               timestamptz
+);
+
+-- Filas que el procedimiento de carga no aceptó, con el motivo y la carga que las rechazó
 CREATE TABLE staging.rechazados (
   LIKE staging.flujos,
   motivo       text NOT NULL,
-  rechazado_en timestamptz NOT NULL DEFAULT now()
+  rechazado_en timestamptz NOT NULL DEFAULT now(),
+  carga_id     bigint NOT NULL REFERENCES core.cargas (id) ON DELETE CASCADE
 );
+CREATE INDEX idx_rechazados_carga ON staging.rechazados (carga_id);
 
--- ---------------------------------------------------------------------
---  core: flujos de red, particionados por día
--- ---------------------------------------------------------------------
 CREATE TABLE core.flujos (
   id          bigint GENERATED ALWAYS AS IDENTITY,
   ts          timestamp NOT NULL,
@@ -107,6 +123,8 @@ CREATE TABLE core.flujos (
   psh         integer,
   ack         integer,
   etiqueta    text NOT NULL REFERENCES ref.tipo_ataque (etiqueta),
+  -- Carga batch de la que viene el flujo; NULL = llegó en vivo por svc-ingesta
+  carga_id    bigint REFERENCES core.cargas (id),
   PRIMARY KEY (id, ts)
 ) PARTITION BY RANGE (ts);
 
@@ -130,16 +148,6 @@ END $$;
 -- CIC-IDS2017 se capturó del lunes 3 al viernes 7 de julio de 2017
 SELECT core.fn_crear_particion(d::date)
 FROM generate_series('2017-07-03'::date, '2017-07-07'::date, interval '1 day') AS d;
-
-CREATE TABLE core.cargas (
-  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  dia               date NOT NULL,
-  estado            text NOT NULL DEFAULT 'en curso' CHECK (estado IN ('en curso', 'ok')),
-  filas_cargadas    bigint NOT NULL DEFAULT 0,
-  filas_rechazadas  bigint NOT NULL DEFAULT 0,
-  inicio            timestamptz NOT NULL DEFAULT now(),
-  fin               timestamptz
-);
 
 -- Resumen por IP de origen (vista materializada: se refresca con un procedimiento)
 CREATE MATERIALIZED VIEW core.mv_perfil_ip AS
@@ -167,6 +175,9 @@ CREATE TABLE seg.alertas (
   src_ip      inet NOT NULL,
   dst_ip      inet,
   dst_port    integer,
+  -- Copia de la severidad de la regla AL MOMENTO de la alerta (dato histórico,
+  -- como el precio en una línea de factura): si la regla cambia, las alertas
+  -- pasadas conservan la severidad con la que se generaron.
   severidad   smallint NOT NULL,
   flujos      bigint NOT NULL,
   detalle     text,
@@ -177,12 +188,18 @@ CREATE UNIQUE INDEX uq_alertas ON seg.alertas
   (regla, src_ip, ventana, coalesce(dst_ip, '0.0.0.0'::inet), coalesce(dst_port, -1));
 CREATE INDEX idx_alertas_src_ventana ON seg.alertas (src_ip, ventana);
 
+-- IPs bloqueadas: automáticamente (trigger de respuesta) o a mano (API / CRUD).
 CREATE TABLE seg.lista_bloqueo (
-  ip      inet PRIMARY KEY,
-  motivo  text NOT NULL,
-  desde   timestamptz NOT NULL DEFAULT now(),
-  activa  boolean NOT NULL DEFAULT true,
-  alertas bigint NOT NULL DEFAULT 0
+  ip        inet PRIMARY KEY,
+  motivo    text NOT NULL,
+  desde     timestamptz NOT NULL DEFAULT now(),
+  activa    boolean NOT NULL DEFAULT true,
+  origen    text NOT NULL DEFAULT 'automatico' CHECK (origen IN ('automatico', 'manual')),
+  -- Alertas graves que tenía la IP cuando el trigger la bloqueó o actualizó el bloqueo
+  -- (instantánea para el motivo; el recuento actual se obtiene de seg.alertas).
+  alertas   bigint NOT NULL DEFAULT 0,
+  -- Última alerta grave que motivó el bloqueo (NULL en los manuales o si se borró)
+  alerta_id bigint REFERENCES seg.alertas (id) ON DELETE SET NULL
 );
 
 CREATE TABLE seg.auditoria (

@@ -45,9 +45,11 @@ industria, sobre el dataset **CIC-IDS2017** (flujos de red etiquetados como trá
 Desde la carpeta del proyecto:
 
 ```powershell
-# 1) Levantar todo (la primera vez construye los microservicios y crea la base con sus triggers)
+# 1) Levantar todo (la primera vez construye los microservicios y crea la base con sus triggers
+#    y con los datos de prueba del seed: sql/init/07_seed.sql, día 2017-07-03)
 docker compose up -d --build
 docker compose ps                     # esperar a que postgres diga "healthy"
+#    -> la web ya funciona con datos en http://localhost:8080 (los pasos 2-4 son la parte de big data)
 
 # 2) Datos de prueba: tráfico sintético con ataques conocidos, en el formato crudo de CIC-IDS2017
 python tools/generar_sintetico.py --dia 2017-07-05 --filas 200000 --salida data/sintetico_2017-07-05.csv --semilla 42
@@ -104,11 +106,12 @@ sql/init/                 Se ejecutan solos la primera vez (volumen vacío), en 
   04_eventos.sql            triggers que hacen pg_notify (alertas_nuevas, bloqueos)
   05_vistas.sql             vistas para la API y Metabase
   06_roles_api.sql          un usuario por microservicio con el mínimo privilegio
+  07_seed.sql               datos de prueba (2017-07-03): ~19 000 flujos cargados con el procedimiento
 sql/manual/               Se ejecutan a mano: 04_indices.sql, 05_demo.sql
 spark/                    Pipeline: comun.py, 01_bronze.py, 02_silver.py, 03_gold.py, 04_cargar_postgres.py
 servicios/                Microservicios FastAPI (cada uno con main.py, Dockerfile, requirements.txt)
   ingesta/                  POST /flujos, POST /simular/{tipo}, DELETE /simulaciones
-  consulta/                 panel, alertas, bloqueos, reglas, IPs, resúmenes, detección, cargas, auditoría
+  consulta/                 panel, alertas, bloqueos (CRUD), reglas, IPs, resúmenes, detección, cargas, auditoría
   notificador/              LISTEN de PostgreSQL → WebSocket /ws
 gateway/nginx.conf        Único punto de entrada (puerto 8080): web + /api/... + /ws
 web/                      Página web: HTML, CSS y JavaScript sin librerías (módulos ES)
@@ -120,6 +123,21 @@ data/lake/                Se crea solo: bronze/ silver/ gold/ quarantine/
 ## Qué contiene la base de datos
 
 Esquemas: `ref` (catálogos y parámetros), `staging` (entrada sin registro WAL), `core` (datos), `seg` (seguridad).
+
+**Modelo relacional**: 7 tablas relacionadas por claves foráneas, más 3 de apoyo (`staging.flujos`, `ref.parametros`,
+`seg.auditoria`).
+
+| Relación (clave foránea) | Significado |
+|---|---|
+| `core.flujos.etiqueta` → `ref.tipo_ataque` | tipo de tráfico real del flujo |
+| `core.flujos.carga_id` → `core.cargas` | carga batch de la que viene (NULL = llegó en vivo) |
+| `staging.rechazados.carga_id` → `core.cargas` | carga que rechazó la fila |
+| `seg.alertas.regla` → `ref.reglas` | regla que generó la alerta |
+| `seg.lista_bloqueo.alerta_id` → `seg.alertas` | última alerta grave que motivó el bloqueo (NULL si es manual) |
+
+Normalizado hasta 3FN, con dos copias **deliberadas** de datos históricos (como el precio en una línea de factura):
+`seg.alertas.severidad` guarda la severidad de la regla *en el momento* de la alerta, y `seg.lista_bloqueo.alertas` /
+`core.cargas.filas_*` guardan el recuento en el momento del bloqueo o de la carga.
 
 | Objeto | Tipo | Qué hace |
 |---|---|---|
@@ -149,7 +167,8 @@ las filas nuevas; con lotes pequeños (ingesta en vivo, a menudo 1 fila por INSE
 de ese minuto e IP. Sin esto, un flujo en vivo nunca alcanzaría el umbral por sí solo.
 
 **Seguridad (mínimo privilegio)**: cada microservicio entra con su usuario. `svc_consulta` lee todo y solo puede
-cambiar el estado de las alertas, el umbral/activación de las reglas y la activación de los bloqueos;
+cambiar el estado de las alertas, el umbral/activación de las reglas y gestionar la lista de bloqueo (CRUD completo:
+`POST`, `GET`, `PATCH` y `DELETE /bloqueos`);
 `svc_ingesta` inserta flujos y crea particiones; `svc_notificador` solo se conecta. Lo que exige más permisos lo
 hacen funciones `SECURITY DEFINER` concretas. Nadie salvo el dueño puede escribir en la auditoría.
 
@@ -160,7 +179,7 @@ Panel de monitoreo con estética de "red de nodos" (rojo/coral = ataque, azul = 
 |---|---|
 | Panel | KPIs, **mapa de amenazas** animado en vivo, actividad, alertas por hora, composición del tráfico, IPs más peligrosas |
 | Alertas | Filtrar, paginar y marcar como revisada o descartada |
-| Bloqueos | Desbloquear o volver a bloquear (queda auditado) |
+| Bloqueos | CRUD: bloquear una IP a mano, desbloquear / volver a bloquear y eliminar (todo queda auditado) |
 | Reglas | Ajustar umbrales, activar/desactivar y reevaluar un día |
 | Investigar IP | Riesgo, perfil, tráfico por etiqueta y alertas de una IP |
 | Simulador en vivo | Lanzar un escaneo, fuerza bruta o flood y ver la alerta llegar por WebSocket |
@@ -174,10 +193,11 @@ y se apagan con "reducir movimiento"): medido, ~6 % del hilo principal y < 3 ms 
 
 | Prueba | Resultado |
 |---|---|
+| Seed (`07_seed.sql`, 2017-07-03) | 19 045 flujos + 5 rechazados; 3 PORTSCAN · 3 FUERZA_BRUTA · 2 FLOOD (uno es un falso positivo, descartado); 198.51.100.23 y 198.51.100.77 bloqueadas + 1 bloqueo manual; F1 0,831 |
 | Bronze → Silver | 211 255 → 211 042 filas (1 a cuarentena, 212 duplicados, 528 `Infinity`/`NaN` corregidos) |
 | Carga con el procedimiento | 211 038 filas en ~3 s; 4 rechazadas con su motivo (puerto, duración, IP, etiqueta) |
-| Alertas | 14 FLOOD · 10 FUERZA_BRUTA · 4 PORTSCAN; 172.16.0.1 bloqueada por reincidencia |
-| Calidad de la detección | precisión 0,992 · exhaustividad 0,764 · F1 0,863 |
+| Alertas (día 2017-07-05) | 14 FLOOD · 10 FUERZA_BRUTA · 4 PORTSCAN; 172.16.0.1 bloqueada por reincidencia (se suman a las del seed) |
+| Calidad de la detección (2017-07-05) | precisión 0,992 · exhaustividad 0,764 · F1 0,863 |
 | Ingesta en vivo (simulador) | la alerta se crea exactamente en el flujo que cruza el umbral (50, 30, 200) y llega al navegador por WebSocket |
 | Bloqueo en vivo | 3 alertas graves de la misma IP → bloqueo automático y aviso en la web |
 | Permisos | los usuarios de la API reciben "permission denied" fuera de lo que les corresponde |
@@ -194,6 +214,8 @@ instantánea por particiones.
 - **Triggers por sentencia con tablas de transición** (`REFERENCING NEW TABLE`): examinan el lote completo de una vez.
   Un trigger de bloqueo *por fila* se disparaba 27 veces con el mismo efecto y llenaba la auditoría de ruido.
 - **Índices después de la carga masiva**, no antes.
+- **nginx resuelve los nombres de los servicios en cada petición** (`resolver 127.0.0.11` + variables): si no, guarda la
+  IP del arranque y, al recrear un microservicio, el gateway responde 502 hasta reiniciarlo.
 - **Sin partición `DEFAULT`**: un dato fuera de rango falla con un error claro.
 - **`COMMIT` dentro del procedimiento** (cada hora): un fallo a mitad no pierde el trabajo ya confirmado.
 - **LISTEN necesita autocommit**: un `LISTEN` dentro de una transacción sin COMMIT no se registra y nunca llega

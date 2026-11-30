@@ -98,12 +98,14 @@ BEGIN
     COMMIT;
   END IF;
 
+  -- Registro de la carga: cada flujo cargado y cada fila rechazada apunta a él (carga_id)
+  INSERT INTO core.cargas (dia) VALUES (p_fecha) RETURNING id INTO v_carga;
+
   -- Filas sin fecha: no pertenecen a ningún día
   WITH m AS (DELETE FROM staging.flujos WHERE ts IS NULL RETURNING *)
-  INSERT INTO staging.rechazados SELECT m.*, 'timestamp nulo', now() FROM m;
+  INSERT INTO staging.rechazados
+  SELECT m.*, 'timestamp nulo', now(), v_carga FROM m;
   GET DIAGNOSTICS v_rech_t = ROW_COUNT;
-
-  INSERT INTO core.cargas (dia) VALUES (p_fecha) RETURNING id INTO v_carga;
   COMMIT;
 
   FOR h IN 0..23 LOOP
@@ -127,15 +129,15 @@ BEGIN
     ), rech AS (
       INSERT INTO staging.rechazados
       SELECT flow_id, src_ip, src_port, dst_ip, dst_port, protocol, ts, duration_us, fwd_pkts, bwd_pkts,
-             fwd_bytes, bwd_bytes, bytes_s, pkts_s, syn, rst, psh, ack, etiqueta, motivo, now()
+             fwd_bytes, bwd_bytes, bytes_s, pkts_s, syn, rst, psh, ack, etiqueta, motivo, now(), v_carga
         FROM clasif WHERE motivo IS NOT NULL
       RETURNING 1
     ), ok AS (
       INSERT INTO core.flujos (ts, flow_id, src_ip, src_port, dst_ip, dst_port, protocol, duration_us,
                                fwd_pkts, bwd_pkts, fwd_bytes, bwd_bytes, bytes_s, pkts_s,
-                               syn, rst, psh, ack, etiqueta)
+                               syn, rst, psh, ack, etiqueta, carga_id)
       SELECT ts, flow_id, src_ip::inet, src_port, dst_ip::inet, dst_port, protocol, duration_us,
-             fwd_pkts, bwd_pkts, fwd_bytes, bwd_bytes, bytes_s, pkts_s, syn, rst, psh, ack, etiqueta
+             fwd_pkts, bwd_pkts, fwd_bytes, bwd_bytes, bytes_s, pkts_s, syn, rst, psh, ack, etiqueta, v_carga
         FROM clasif WHERE motivo IS NULL
       RETURNING 1
     )

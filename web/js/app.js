@@ -96,9 +96,12 @@ on("alertas_nuevas", (d) => {
 
 on("bloqueos", (d) => {
   const hora = new Date().toISOString().slice(11, 19);
+  const como = d.origen === "manual" ? "a mano" : "automáticamente";
   if (d.operacion === "INSERT" && d.activa) {
-    alTicker(`${hora} · IP <span class="rojo">${esc(d.ip)}</span> bloqueada automáticamente · ${esc(d.motivo)}`);
+    alTicker(`${hora} · IP <span class="rojo">${esc(d.ip)}</span> bloqueada ${como} · ${esc(d.motivo)}`);
     toast("IP bloqueada", `${d.ip} · ${d.motivo}`, "alerta", 7000);
+  } else if (d.operacion === "DELETE") {
+    alTicker(`${hora} · ${esc(d.ip)} eliminada de la lista de bloqueo`);
   } else if (d.operacion === "UPDATE") {
     alTicker(`${hora} · ${esc(d.ip)} ${d.activa ? "bloqueada" : "desbloqueada"} · ${esc(d.motivo)}`);
   }

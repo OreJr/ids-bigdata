@@ -13,7 +13,8 @@
 --  Canales:
 --    alertas_nuevas  {"tipo":"alerta", id, regla, src_ip, ...}
 --                    {"tipo":"lote_alertas", cantidad, por_regla}
---    bloqueos        {"tipo":"bloqueo", operacion, ip, activa, motivo, alertas}
+--    bloqueos        {"tipo":"bloqueo", operacion, ip, activa, origen, motivo, alertas, alerta_id}
+--                    (operacion = INSERT | UPDATE | DELETE; en DELETE, activa = false)
 -- =====================================================================
 
 CREATE OR REPLACE FUNCTION seg.tg_alertas_notificar() RETURNS trigger
@@ -59,8 +60,8 @@ CREATE TRIGGER trg_alertas_notificar
 
 
 -- Lista de bloqueo: PostgreSQL no permite tablas de transición en un trigger
--- con varios eventos, así que hay un trigger para INSERT y otro para UPDATE
--- que comparten la misma función.
+-- con varios eventos, así que hay un trigger para INSERT, otro para UPDATE y
+-- otro para DELETE (borrado desde la API) que comparten la misma función.
 CREATE OR REPLACE FUNCTION seg.tg_bloqueo_notificar() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -71,9 +72,11 @@ BEGIN
       'tipo',      'bloqueo',
       'operacion', TG_OP,
       'ip',        host(r.ip),
-      'activa',    r.activa,
+      'activa',    r.activa AND TG_OP <> 'DELETE',
+      'origen',    r.origen,
       'motivo',    r.motivo,
       'alertas',   r.alertas,
+      'alerta_id', r.alerta_id,
       'desde',     r.desde)::text);
   END LOOP;                  -- con 0 filas el bucle no hace nada
   RETURN NULL;
@@ -87,4 +90,9 @@ CREATE TRIGGER trg_bloqueo_notificar_ins
 CREATE TRIGGER trg_bloqueo_notificar_upd
   AFTER UPDATE ON seg.lista_bloqueo
   REFERENCING NEW TABLE AS cambios
+  FOR EACH STATEMENT EXECUTE FUNCTION seg.tg_bloqueo_notificar();
+
+CREATE TRIGGER trg_bloqueo_notificar_del
+  AFTER DELETE ON seg.lista_bloqueo
+  REFERENCING OLD TABLE AS cambios
   FOR EACH STATEMENT EXECUTE FUNCTION seg.tg_bloqueo_notificar();

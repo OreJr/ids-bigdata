@@ -6,7 +6,7 @@ investigación de IP, resúmenes, calidad de la detección, cargas y auditoría.
 Casi todo se apoya en las funciones, procedimientos y vistas de PostgreSQL.
 
 Se conecta como svc_consulta: lee todo, pero solo puede modificar el estado de
-las alertas, el umbral/activación de las reglas y la activación de los bloqueos.
+las alertas, el umbral/activación de las reglas y la lista de bloqueo (CRUD completo).
 Cada cambio en reglas y bloqueos queda en seg.auditoria (trigger) con este usuario.
 Documentación interactiva: http://localhost:8080/api/consulta/docs
 """
@@ -156,25 +156,74 @@ def cambiar_estado(id_alerta: int, cambio: CambioEstado):
     return fila
 
 
-# ---------------------------------------------------------------- bloqueos
-@app.get("/bloqueos", tags=["bloqueos"], summary="Lista de bloqueo (respuesta automática)")
-def listar_bloqueos(activa: bool | None = None):
-    if activa is None:
-        return consultar("SELECT * FROM seg.lista_bloqueo ORDER BY desde DESC")
-    return consultar("SELECT * FROM seg.lista_bloqueo WHERE activa = %s ORDER BY desde DESC", (activa,))
+# ---------------------------------------------------------------- bloqueos (CRUD completo)
+# Create  POST   /bloqueos          bloqueo manual
+# Read    GET    /bloqueos          lista (filtro activa/origen) · GET /bloqueos/{ip}
+# Update  PATCH  /bloqueos/{ip}     desbloquear / volver a bloquear / cambiar motivo
+# Delete  DELETE /bloqueos/{ip}     quitar la IP de la lista
+# Todas las escrituras quedan en seg.auditoria (trigger trg_auditar_bloqueo) y avisan
+# por WebSocket (triggers trg_bloqueo_notificar_*).
+Origen = Literal["automatico", "manual"]
 
 
-class CambioBloqueo(BaseModel):
-    activa: bool = Field(description="false = desbloquear; true = volver a bloquear")
+@app.get("/bloqueos", tags=["bloqueos"], summary="Lista de bloqueo (automáticos y manuales)")
+def listar_bloqueos(activa: bool | None = None, origen: Origen | None = None):
+    return consultar("""SELECT * FROM seg.lista_bloqueo
+                         WHERE (%(activa)s::boolean IS NULL OR activa = %(activa)s)
+                           AND (%(origen)s::text IS NULL OR origen = %(origen)s)
+                         ORDER BY desde DESC""", {"activa": activa, "origen": origen})
 
 
-@app.patch("/bloqueos/{ip}", tags=["bloqueos"], summary="Desbloquea (o vuelve a bloquear) una IP; queda auditado")
-def cambiar_bloqueo(ip: str, cambio: CambioBloqueo):
-    fila = una("UPDATE seg.lista_bloqueo SET activa = %s WHERE ip = %s::inet RETURNING *",
-               (cambio.activa, validar_ip(ip)))
+@app.get("/bloqueos/{ip}", tags=["bloqueos"], summary="Un bloqueo, con la alerta que lo motivó")
+def ver_bloqueo(ip: str):
+    fila = una("""SELECT b.*, row_to_json(a) AS alerta
+                    FROM seg.lista_bloqueo b
+                    LEFT JOIN seg.alertas a ON a.id = b.alerta_id
+                   WHERE b.ip = %s::inet""", (validar_ip(ip),))
     if not fila:
         raise HTTPException(404, f"La IP {ip} no está en la lista de bloqueo")
     return fila
+
+
+class NuevoBloqueo(BaseModel):
+    ip: str = Field(examples=["198.51.100.66"])
+    motivo: str = Field(min_length=3, max_length=300, examples=["IP en lista negra externa"])
+
+
+@app.post("/bloqueos", status_code=201, tags=["bloqueos"], summary="Bloquea una IP a mano; queda auditado")
+def crear_bloqueo(nuevo: NuevoBloqueo):
+    try:
+        return una("""INSERT INTO seg.lista_bloqueo (ip, motivo, origen)
+                      VALUES (%s::inet, %s, 'manual') RETURNING *""", (validar_ip(nuevo.ip), nuevo.motivo.strip()))
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(409, f"La IP {nuevo.ip} ya está en la lista de bloqueo (use PATCH para cambiarla)")
+
+
+class CambioBloqueo(BaseModel):
+    activa: bool | None = Field(None, description="false = desbloquear; true = volver a bloquear")
+    motivo: str | None = Field(None, min_length=3, max_length=300)
+
+
+@app.patch("/bloqueos/{ip}", tags=["bloqueos"], summary="Desbloquea, vuelve a bloquear o cambia el motivo; queda auditado")
+def cambiar_bloqueo(ip: str, cambio: CambioBloqueo):
+    if cambio.activa is None and cambio.motivo is None:
+        raise HTTPException(422, "Indique activa y/o motivo")
+    fila = una("""UPDATE seg.lista_bloqueo
+                     SET activa = coalesce(%(activa)s, activa), motivo = coalesce(%(motivo)s, motivo)
+                   WHERE ip = %(ip)s::inet RETURNING *""",
+               {"activa": cambio.activa, "motivo": cambio.motivo and cambio.motivo.strip(), "ip": validar_ip(ip)})
+    if not fila:
+        raise HTTPException(404, f"La IP {ip} no está en la lista de bloqueo")
+    return fila
+
+
+@app.delete("/bloqueos/{ip}", tags=["bloqueos"], summary="Quita una IP de la lista de bloqueo; queda auditado")
+def eliminar_bloqueo(ip: str):
+    fila = una("DELETE FROM seg.lista_bloqueo WHERE ip = %s::inet RETURNING *", (validar_ip(ip),))
+    if not fila:
+        raise HTTPException(404, f"La IP {ip} no está en la lista de bloqueo")
+    return {"eliminado": fila,
+            "nota": "Si la IP vuelve a acumular alertas graves, el trigger de respuesta la bloqueará de nuevo."}
 
 
 # ---------------------------------------------------------------- reglas
@@ -279,9 +328,12 @@ def cargas():
 
 @app.get("/rechazados", tags=["pipeline"], summary="Filas rechazadas por el procedimiento de carga, por motivo")
 def rechazados(dia: date | None = None):
-    return consultar("""SELECT ts::date AS dia, motivo, count(*) AS filas
-                          FROM staging.rechazados
-                         WHERE %(dia)s::date IS NULL OR ts::date = %(dia)s::date
+    # El día sale de la carga que rechazó la fila (clave foránea carga_id), así también
+    # se cuentan las filas sin timestamp.
+    return consultar("""SELECT c.dia, r.motivo, count(*) AS filas
+                          FROM staging.rechazados r
+                          JOIN core.cargas c ON c.id = r.carga_id
+                         WHERE %(dia)s::date IS NULL OR c.dia = %(dia)s::date
                          GROUP BY 1, 2 ORDER BY 1, 3 DESC""", {"dia": dia})
 
 

@@ -23,12 +23,15 @@ REVOKE EXECUTE ON PROCEDURE seg.sp_reevaluar_reglas(date)       FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE seg.sp_refrescar_perfiles()         FROM PUBLIC;
 
 -- ---------------------------------------------------------------------
---  svc_consulta: lee todo y gestiona alertas, reglas y bloqueos
+--  svc_consulta: lee todo y gestiona alertas, reglas y bloqueos (CRUD)
 -- ---------------------------------------------------------------------
 GRANT SELECT ON ALL TABLES IN SCHEMA ref, staging, core, seg TO svc_consulta;
 GRANT UPDATE (estado)          ON seg.alertas       TO svc_consulta;
 GRANT UPDATE (umbral, activa)  ON ref.reglas        TO svc_consulta;
-GRANT UPDATE (activa)          ON seg.lista_bloqueo TO svc_consulta;
+-- CRUD de la lista de bloqueo: crear bloqueos manuales, editar motivo/estado y eliminarlos
+GRANT INSERT (ip, motivo, origen) ON seg.lista_bloqueo TO svc_consulta;
+GRANT UPDATE (activa, motivo)     ON seg.lista_bloqueo TO svc_consulta;
+GRANT DELETE                      ON seg.lista_bloqueo TO svc_consulta;
 GRANT EXECUTE ON PROCEDURE seg.sp_reevaluar_reglas(date) TO svc_consulta;
 GRANT EXECUTE ON PROCEDURE seg.sp_refrescar_perfiles()   TO svc_consulta;
 
