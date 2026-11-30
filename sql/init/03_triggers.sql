@@ -1,0 +1,158 @@
+-- =====================================================================
+--  TRIGGERS
+-- =====================================================================
+
+-- 1) Validación por fila (última defensa: protege también inserciones manuales)
+CREATE OR REPLACE FUNCTION core.tg_flujos_validar() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.src_port NOT BETWEEN 0 AND 65535 OR NEW.dst_port NOT BETWEEN 0 AND 65535 THEN
+    RAISE EXCEPTION 'Puerto fuera de rango (src=%, dst=%)', NEW.src_port, NEW.dst_port;
+  END IF;
+  IF NEW.duration_us < 0 THEN
+    RAISE EXCEPTION 'Duración negativa: %', NEW.duration_us;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_flujos_validar
+  BEFORE INSERT ON core.flujos
+  FOR EACH ROW EXECUTE FUNCTION core.tg_flujos_validar();
+
+-- 2) Detección por reglas, por SENTENCIA: examina todo el lote insertado de una vez
+--    (con tablas de transición), en vez de disparar una función por cada fila.
+--
+--    Dos modos, elegidos con SQL dinámico según el tamaño del lote:
+--    · Lote grande (> 5000 filas, carga masiva desde sp_cargar_dia): cuenta solo
+--      sobre la tabla de transición "nuevos". Rápido y suficiente, porque el
+--      procedimiento carga cada hora completa en una sola sentencia.
+--    · Lote pequeño (ingesta en vivo, a menudo 1 fila por INSERT): con solo
+--      "nuevos" nunca se llegaría al umbral (1 flujo < 50 puertos). Por eso
+--      recuenta en core.flujos todos los flujos ya guardados de los pares
+--      (minuto, IP de origen) que tocó este lote.
+--    ON CONFLICT DO NOTHING evita repetir la alerta de un minuto ya detectado.
+--
+--    SECURITY DEFINER: el usuario de la API de ingesta no puede insertar alertas
+--    él mismo; las crea este trigger con los permisos del dueño.
+CREATE OR REPLACE FUNCTION seg.tg_flujos_reglas() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_filas  bigint;
+  v_fuente text;
+BEGIN
+  SELECT count(*) INTO v_filas FROM nuevos;
+  IF v_filas = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_filas > 5000 THEN
+    v_fuente := 'nuevos';
+  ELSE
+    v_fuente := $q$(SELECT f.ts, f.src_ip, f.dst_ip, f.dst_port
+                      FROM core.flujos f
+                      JOIN (SELECT DISTINCT date_trunc('minute', ts) AS minuto, src_ip FROM nuevos) k
+                        ON f.src_ip = k.src_ip
+                       AND f.ts >= k.minuto AND f.ts < k.minuto + interval '1 minute')$q$;
+  END IF;
+
+  EXECUTE format($f$
+    INSERT INTO seg.alertas (ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle)
+    SELECT date_trunc('minute', n.ts), r.codigo, n.src_ip, NULL, NULL, r.severidad, count(*),
+           'puertos destino distintos: ' || count(DISTINCT n.dst_port)
+      FROM %s n, ref.reglas r
+     WHERE r.codigo = 'PORTSCAN' AND r.activa
+     GROUP BY date_trunc('minute', n.ts), n.src_ip, r.codigo, r.severidad, r.umbral
+    HAVING count(DISTINCT n.dst_port) >= r.umbral
+    ON CONFLICT DO NOTHING $f$, v_fuente);
+
+  EXECUTE format($f$
+    INSERT INTO seg.alertas (ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle)
+    SELECT date_trunc('minute', n.ts), r.codigo, n.src_ip, NULL, NULL, r.severidad, count(*),
+           'flujos hacia 21/22: ' || count(*)
+      FROM %s n, ref.reglas r
+     WHERE r.codigo = 'FUERZA_BRUTA' AND r.activa AND n.dst_port IN (21, 22)
+     GROUP BY date_trunc('minute', n.ts), n.src_ip, r.codigo, r.severidad, r.umbral
+    HAVING count(*) >= r.umbral
+    ON CONFLICT DO NOTHING $f$, v_fuente);
+
+  EXECUTE format($f$
+    INSERT INTO seg.alertas (ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle)
+    SELECT date_trunc('minute', n.ts), r.codigo, n.src_ip, n.dst_ip, n.dst_port, r.severidad, count(*),
+           'flujos al mismo destino: ' || count(*)
+      FROM %s n, ref.reglas r
+     WHERE r.codigo = 'FLOOD' AND r.activa
+     GROUP BY date_trunc('minute', n.ts), n.src_ip, n.dst_ip, n.dst_port, r.codigo, r.severidad, r.umbral
+    HAVING count(*) >= r.umbral
+    ON CONFLICT DO NOTHING $f$, v_fuente);
+
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_flujos_reglas
+  AFTER INSERT ON core.flujos
+  REFERENCING NEW TABLE AS nuevos
+  FOR EACH STATEMENT EXECUTE FUNCTION seg.tg_flujos_reglas();
+
+-- 3) Respuesta automática, por SENTENCIA: las IP con alertas graves reincidentes entran a la lista de bloqueo.
+--    (Una versión FOR EACH ROW se disparaba una vez por alerta con el mismo resultado y llenaba la auditoría.)
+CREATE OR REPLACE FUNCTION seg.tg_alertas_respuesta() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_min integer := (SELECT valor::integer FROM ref.parametros WHERE clave = 'bloqueo_min_alertas');
+BEGIN
+  INSERT INTO seg.lista_bloqueo (ip, motivo, alertas)
+  SELECT g.src_ip, format('Reincidencia: %s alertas graves', g.n), g.n
+    FROM (SELECT a.src_ip, count(*) AS n
+            FROM seg.alertas a
+           WHERE a.severidad >= 3
+             AND a.src_ip IN (SELECT src_ip FROM nuevas WHERE severidad >= 3)
+           GROUP BY a.src_ip) g
+   WHERE g.n >= v_min
+  ON CONFLICT (ip) DO UPDATE
+     SET alertas = EXCLUDED.alertas, motivo = EXCLUDED.motivo
+   WHERE seg.lista_bloqueo.alertas IS DISTINCT FROM EXCLUDED.alertas;
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_alertas_respuesta
+  AFTER INSERT ON seg.alertas
+  REFERENCING NEW TABLE AS nuevas
+  FOR EACH STATEMENT EXECUTE FUNCTION seg.tg_alertas_respuesta();
+
+-- 4) Una alerta ya gestionada no puede volver a "nueva"
+CREATE OR REPLACE FUNCTION seg.tg_alertas_estado() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.estado <> 'nueva' AND NEW.estado = 'nueva' THEN
+    RAISE EXCEPTION 'La alerta % ya fue gestionada (%); no puede volver a "nueva"', OLD.id, OLD.estado;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_alertas_estado
+  BEFORE UPDATE OF estado ON seg.alertas
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_alertas_estado();
+
+-- 5) Auditoría genérica de las tablas de configuración y de la lista de bloqueo.
+--    SECURITY DEFINER: los microservicios no pueden escribir en seg.auditoria
+--    (así nadie borra ni falsifica el rastro); la columna "usuario" guarda
+--    session_user, el usuario real que se conectó.
+CREATE OR REPLACE FUNCTION seg.tg_auditar() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO seg.auditoria (tabla, operacion, antes, despues)
+  VALUES (TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME, TG_OP,
+          CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN to_jsonb(OLD) END,
+          CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END);
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_auditar_reglas
+  AFTER INSERT OR UPDATE OR DELETE ON ref.reglas
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_auditar();
+CREATE TRIGGER trg_auditar_parametros
+  AFTER INSERT OR UPDATE OR DELETE ON ref.parametros
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_auditar();
+CREATE TRIGGER trg_auditar_bloqueo
+  AFTER INSERT OR UPDATE OR DELETE ON seg.lista_bloqueo
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_auditar();

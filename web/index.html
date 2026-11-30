@@ -1,0 +1,74 @@
+<!doctype html>
+<!--
+  Panel de monitoreo (SOC) del IDS. Página estática servida por el gateway nginx.
+  Habla con los microservicios por /api/... y recibe eventos en vivo por /ws.
+  Sin frameworks ni librerías: HTML + CSS + JavaScript (módulos ES).
+-->
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IDS · Centro de monitoreo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f06a5a'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%2358a6e3' stroke-width='2' stroke-dasharray='3 3'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/estilos.css">
+</head>
+<body>
+  <canvas id="fondo" aria-hidden="true"></canvas>
+
+  <div class="app">
+    <aside class="lateral">
+      <a class="marca" href="#/panel" aria-label="Inicio">
+        <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="16" class="anillo"/>
+          <circle cx="20" cy="20" r="10" class="anillo anillo-2"/>
+          <path d="M20 20 L6 11 M20 20 L33 9 M20 20 L31 32 M20 20 L8 30" class="radios"/>
+          <circle cx="20" cy="20" r="4" class="nucleo"/>
+        </svg>
+        <span class="marca-texto"><strong>IDS</strong><small>Big Data · SOC</small></span>
+      </a>
+
+      <nav id="menu" class="menu">
+        <a href="#/panel" data-ruta="panel">
+          <svg viewBox="0 0 24 24"><path d="M3 13h7V3H3zM14 21h7V11h-7zM14 3v5h7V3zM3 21h7v-5H3z"/></svg>Panel</a>
+        <a href="#/alertas" data-ruta="alertas">
+          <svg viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.5"/></svg>Alertas<span class="insignia" id="insignia-alertas" hidden>0</span></a>
+        <a href="#/bloqueos" data-ruta="bloqueos">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Bloqueos</a>
+        <a href="#/reglas" data-ruta="reglas">
+          <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Reglas</a>
+        <a href="#/ip" data-ruta="ip">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>Investigar IP</a>
+        <a href="#/simulador" data-ruta="simulador">
+          <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>Simulador en vivo</a>
+        <a href="#/pipeline" data-ruta="pipeline">
+          <svg viewBox="0 0 24 24"><path d="M4 6h5v4H4zM15 6h5v4h-5zM9.5 15h5v4h-5zM9 8h6M6.5 10v3h11v-3M12 13v2"/></svg>Pipeline</a>
+        <a href="#/auditoria" data-ruta="auditoria">
+          <svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/></svg>Auditoría</a>
+      </nav>
+
+      <div class="lateral-pie mono">
+        <span>CIC-IDS2017</span>
+        <span>Arquitectura Lambda</span>
+      </div>
+    </aside>
+
+    <div class="principal">
+      <header class="barra">
+        <h1 class="titulo-vista" id="titulo-vista">Panel</h1>
+        <div class="ticker mono" id="ticker"><span class="ticker-txt">Esperando eventos en vivo…</span></div>
+        <div class="estado-ws" id="estado-ws" title="Conexión en vivo (WebSocket)">
+          <span class="punto"></span><span class="txt">Conectando…</span>
+        </div>
+        <div class="reloj mono" id="reloj" title="Hora UTC">--:--:--</div>
+      </header>
+      <main id="vista" class="vista"></main>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

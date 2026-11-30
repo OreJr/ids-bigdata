@@ -1,0 +1,5 @@
+# Los archivos se usan dentro de contenedores Linux: siempre saltos de línea LF,
+# aunque se clone en Windows (evita problemas con scripts, SQL y configuración).
+* text=auto eol=lf
+*.png binary
+*.jpg binary

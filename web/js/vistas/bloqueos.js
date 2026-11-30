@@ -1,0 +1,62 @@
+/* Lista de bloqueo: IPs que el trigger de respuesta bloqueó por reincidencia.
+   Desbloquear (o volver a bloquear) queda registrado en la auditoría. */
+import { consulta, on } from "../api.js";
+import { esc, fmtFecha, fmtNum, toast, conCarga } from "../util.js";
+
+export async function montar(raiz) {
+  raiz.innerHTML = `
+    <p class="texto-ayuda">Cuando una IP acumula <b>3 o más alertas graves</b> (parámetro <code>bloqueo_min_alertas</code>),
+      el trigger <code>trg_alertas_respuesta</code> la añade aquí sin intervención humana. Cada cambio queda auditado
+      con el usuario que lo hizo (<code>svc_consulta</code>).</p>
+    <div class="pestanas" id="pestanas">
+      <button data-f="" class="activa">Todas</button><button data-f="true">Activas</button><button data-f="false">Desbloqueadas</button>
+    </div>
+    <section class="bloqueos" id="lista"></section>`;
+
+  const lista = raiz.querySelector("#lista");
+  let filtro = "";
+
+  async function cargar() {
+    const filas = await consulta("/bloqueos", { params: { activa: filtro } });
+    if (!filas.length) { lista.innerHTML = `<div class="vacio">No hay IPs en esta lista</div>`; return; }
+    lista.innerHTML = filas.map((b, i) => `
+      <article class="tarjeta bloqueo ${b.activa ? "alerta-borde" : "inactiva"}" style="--i:${i}" data-ip="${esc(b.ip)}">
+        <div class="ip"><span class="icono-bloqueo"></span>${esc(b.ip)}</div>
+        <dl class="datos">
+          <dt>Estado</dt><dd>${b.activa ? '<span class="rojo">bloqueada</span>' : '<span class="atenuado">desbloqueada</span>'}</dd>
+          <dt>Motivo</dt><dd>${esc(b.motivo)}</dd>
+          <dt>Alertas</dt><dd class="mono">${fmtNum(b.alertas)}</dd>
+          <dt>Desde</dt><dd class="mono">${esc(fmtFecha(b.desde))} UTC</dd>
+        </dl>
+        <div class="botones">
+          ${b.activa ? `<button class="btn ok" data-activa="false">Desbloquear</button>`
+                     : `<button class="btn peligro" data-activa="true">Volver a bloquear</button>`}
+          <a class="btn" href="#/ip/${encodeURIComponent(b.ip)}">Investigar</a>
+        </div>
+      </article>`).join("");
+  }
+
+  raiz.querySelector("#pestanas").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    raiz.querySelectorAll("#pestanas button").forEach((x) => x.classList.toggle("activa", x === b));
+    filtro = b.dataset.f;
+    cargar();
+  });
+
+  lista.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-activa]");
+    if (!b) return;
+    const ip = b.closest("[data-ip]").dataset.ip;
+    const activa = b.dataset.activa === "true";
+    try {
+      await conCarga(b, consulta(`/bloqueos/${encodeURIComponent(ip)}`, { metodo: "PATCH", cuerpo: { activa } }));
+      toast(activa ? "IP bloqueada de nuevo" : "IP desbloqueada", `${ip} · registrado en auditoría`, "ok");
+      await cargar();
+    } catch (err) { toast("No se pudo cambiar", err.message, "error"); }
+  });
+
+  const baja = on("bloqueos", () => cargar().catch(() => {}));
+  await cargar();
+  return baja;
+}
