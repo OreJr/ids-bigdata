@@ -159,3 +159,37 @@ CREATE TRIGGER trg_auditar_parametros
 CREATE TRIGGER trg_auditar_bloqueo
   AFTER INSERT OR UPDATE OR DELETE ON seg.lista_bloqueo
   FOR EACH ROW EXECUTE FUNCTION seg.tg_auditar();
+-- El catálogo de tipos de ataque también se edita desde la web (CRUD)
+CREATE TRIGGER trg_auditar_tipo_ataque
+  AFTER INSERT OR UPDATE OR DELETE ON ref.tipo_ataque
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_auditar();
+-- Alertas borradas a mano por un analista desde la API. WHEN filtra por current_user: los
+-- borrados masivos internos (sp_reevaluar_reglas, que corre como el dueño "ids", o la
+-- limpieza de simulaciones de svc_ingesta) no llenan la auditoría de ruido.
+CREATE TRIGGER trg_auditar_alertas
+  AFTER DELETE ON seg.alertas
+  FOR EACH ROW WHEN (current_user = 'svc_consulta') EXECUTE FUNCTION seg.tg_auditar();
+
+-- 6) Protección de datos del sistema: filas de las que depende la lógica de la base y que
+--    nadie debe borrar o cambiar (ni desde la API ni a mano). Función genérica: TG_ARGV[0] es
+--    la columna clave y el resto, los valores protegidos.
+CREATE OR REPLACE FUNCTION seg.tg_proteger() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_valor text := to_jsonb(OLD) ->> TG_ARGV[0];
+BEGIN
+  IF v_valor = ANY (TG_ARGV[1:]) THEN
+    RAISE EXCEPTION '"%" es un dato del sistema: no se puede % (lo usa la lógica de la base)',
+                    v_valor, CASE TG_OP WHEN 'DELETE' THEN 'borrar' ELSE 'modificar' END;
+  END IF;
+  RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+
+-- BENIGN y DESCONOCIDA: las usan la ingesta en vivo y la tasa de detección
+CREATE TRIGGER trg_proteger_tipo_ataque
+  BEFORE UPDATE OR DELETE ON ref.tipo_ataque
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_proteger('etiqueta', 'BENIGN', 'DESCONOCIDA');
+-- bloqueo_min_alertas: lo lee el trigger de respuesta (su valor sí se puede cambiar)
+CREATE TRIGGER trg_proteger_parametros
+  BEFORE DELETE ON ref.parametros
+  FOR EACH ROW EXECUTE FUNCTION seg.tg_proteger('clave', 'bloqueo_min_alertas');

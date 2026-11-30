@@ -5,8 +5,9 @@ API de lectura y gestión que usa la página web: alertas, bloqueos, reglas,
 investigación de IP, resúmenes, calidad de la detección, cargas y auditoría.
 Casi todo se apoya en las funciones, procedimientos y vistas de PostgreSQL.
 
-Se conecta como svc_consulta: lee todo, pero solo puede modificar el estado de
-las alertas, el umbral/activación de las reglas y la lista de bloqueo (CRUD completo).
+Se conecta como svc_consulta: lee todo, pero solo puede cambiar el estado de las
+alertas (y borrarlas), el umbral/activación de las reglas, y hacer CRUD de la lista
+de bloqueo, del catálogo de tipos de ataque y de los parámetros.
 Cada cambio en reglas y bloqueos queda en seg.auditoria (trigger) con este usuario.
 Documentación interactiva: http://localhost:8080/api/consulta/docs
 """
@@ -156,6 +157,17 @@ def cambiar_estado(id_alerta: int, cambio: CambioEstado):
     return fila
 
 
+@app.delete("/alertas/{id_alerta}", tags=["alertas"],
+            summary="Borra una alerta (p. ej. un falso positivo); queda auditado")
+def eliminar_alerta(id_alerta: int):
+    fila = una("DELETE FROM seg.alertas WHERE id = %s RETURNING *", (id_alerta,))
+    if not fila:
+        raise HTTPException(404, f"No existe la alerta {id_alerta}")
+    return {"eliminada": fila,
+            "nota": "Si un bloqueo apuntaba a esta alerta, sigue igual pero sin enlace (alerta_id = NULL). "
+                    "Si se reevalúa su día con las mismas reglas, la alerta vuelve a aparecer."}
+
+
 # ---------------------------------------------------------------- bloqueos (CRUD completo)
 # Create  POST   /bloqueos          bloqueo manual
 # Read    GET    /bloqueos          lista (filtro activa/origen) · GET /bloqueos/{ip}
@@ -262,6 +274,131 @@ def reevaluar(fecha: date):
                         (fecha, fecha))
     return {"fecha": fecha, "alertas_antes": antes,
             "alertas_despues": sum(r["alertas"] for r in despues), "por_regla": despues}
+
+
+# ---------------------------------------------------------------- catálogo de tipos de ataque (CRUD)
+# Las protecciones viven en la base: la clave foránea de core.flujos impide borrar una etiqueta en
+# uso, y el trigger trg_proteger_tipo_ataque impide tocar BENIGN y DESCONOCIDA. Todo queda auditado.
+SISTEMA_ETIQUETAS = ("BENIGN", "DESCONOCIDA")
+
+
+def _error_bd(e: psycopg.Error, que: str) -> HTTPException:
+    """Traduce los errores de PostgreSQL del CRUD a respuestas HTTP con un mensaje claro."""
+    if isinstance(e, psycopg.errors.UniqueViolation):
+        return HTTPException(409, f"{que} ya existe")
+    if isinstance(e, psycopg.errors.ForeignKeyViolation):
+        return HTTPException(409, f"No se puede borrar: {que[:1].lower() + que[1:]} está en uso por otros "
+                                  "datos (clave foránea)")
+    if isinstance(e, psycopg.errors.CheckViolation):
+        if e.diag.constraint_name == "ck_bloqueo_min_alertas":
+            return HTTPException(422, "bloqueo_min_alertas debe ser un número entero positivo")
+        return HTTPException(422, f"Valor no válido para {que} ({e.diag.constraint_name})")
+    if isinstance(e, psycopg.errors.RaiseException):          # trigger de protección
+        return HTTPException(409, e.diag.message_primary)
+    if isinstance(e, psycopg.errors.InsufficientPrivilege):
+        return HTTPException(403, e.diag.message_primary)
+    return HTTPException(422, e.diag.message_primary or str(e))
+
+
+def escribir(sql: str, params: tuple | dict, que: str) -> dict | None:
+    """Como una(), pero para INSERT/UPDATE/DELETE del CRUD: traduce los errores de la base."""
+    with pool.connection() as conn:
+        try:
+            return conn.execute(sql, params).fetchone()
+        except psycopg.Error as e:
+            raise _error_bd(e, que)
+
+
+@app.get("/tipos-ataque", tags=["catálogos"], summary="Catálogo de tipos de ataque, con cuántos flujos usa cada uno")
+def listar_tipos():
+    return consultar("""SELECT t.etiqueta, t.categoria, t.es_ataque, coalesce(c.n, 0) AS flujos,
+                               t.etiqueta = ANY(%s) AS sistema
+                          FROM ref.tipo_ataque t
+                          LEFT JOIN (SELECT etiqueta, count(*) AS n FROM core.flujos GROUP BY etiqueta) c
+                                 USING (etiqueta)
+                         ORDER BY t.es_ataque, t.categoria, t.etiqueta""", (list(SISTEMA_ETIQUETAS),))
+
+
+class NuevoTipo(BaseModel):
+    etiqueta: str = Field(min_length=1, max_length=60, examples=["DNS Tunneling"])
+    categoria: str = Field(min_length=1, max_length=60, examples=["Exfiltración"])
+    es_ataque: bool = True
+
+
+class CambioTipo(BaseModel):
+    categoria: str | None = Field(None, min_length=1, max_length=60)
+    es_ataque: bool | None = None
+
+
+@app.post("/tipos-ataque", status_code=201, tags=["catálogos"], summary="Añade un tipo de ataque; queda auditado")
+def crear_tipo(nuevo: NuevoTipo):
+    etiqueta, categoria = nuevo.etiqueta.strip(), nuevo.categoria.strip()
+    if not etiqueta or "/" in etiqueta:
+        raise HTTPException(422, "La etiqueta no puede estar vacía ni contener \"/\"")
+    return escribir("""INSERT INTO ref.tipo_ataque (etiqueta, categoria, es_ataque) VALUES (%s, %s, %s)
+                       RETURNING *""", (etiqueta, categoria, nuevo.es_ataque), f"La etiqueta \"{etiqueta}\"")
+
+
+@app.patch("/tipos-ataque/{etiqueta}", tags=["catálogos"], summary="Cambia la categoría o si es ataque; queda auditado")
+def cambiar_tipo(etiqueta: str, cambio: CambioTipo):
+    if cambio.categoria is None and cambio.es_ataque is None:
+        raise HTTPException(422, "Indique categoria y/o es_ataque")
+    fila = escribir("""UPDATE ref.tipo_ataque
+                          SET categoria = coalesce(%(categoria)s, categoria), es_ataque = coalesce(%(es_ataque)s, es_ataque)
+                        WHERE etiqueta = %(etiqueta)s RETURNING *""",
+                    {"categoria": cambio.categoria and cambio.categoria.strip(), "es_ataque": cambio.es_ataque,
+                     "etiqueta": etiqueta}, f"La etiqueta \"{etiqueta}\"")
+    if not fila:
+        raise HTTPException(404, f"No existe la etiqueta {etiqueta}")
+    return fila
+
+
+@app.delete("/tipos-ataque/{etiqueta}", tags=["catálogos"], summary="Borra un tipo de ataque sin flujos; queda auditado")
+def eliminar_tipo(etiqueta: str):
+    fila = escribir("DELETE FROM ref.tipo_ataque WHERE etiqueta = %s RETURNING *", (etiqueta,),
+                    f"La etiqueta \"{etiqueta}\"")
+    if not fila:
+        raise HTTPException(404, f"No existe la etiqueta {etiqueta}")
+    return {"eliminado": fila}
+
+
+# ---------------------------------------------------------------- parámetros (CRUD)
+class NuevoParametro(BaseModel):
+    clave: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$", examples=["retencion_dias"],
+                       description="minúsculas, números y _; empieza por letra")
+    valor: str = Field(min_length=1, max_length=200, examples=["30"])
+
+
+class CambioParametro(BaseModel):
+    valor: str = Field(min_length=1, max_length=200)
+
+
+@app.get("/parametros", tags=["catálogos"], summary="Parámetros de configuración (ref.parametros)")
+def listar_parametros():
+    return consultar("SELECT clave, valor, clave = 'bloqueo_min_alertas' AS sistema FROM ref.parametros ORDER BY clave")
+
+
+@app.post("/parametros", status_code=201, tags=["catálogos"], summary="Añade un parámetro; queda auditado")
+def crear_parametro(nuevo: NuevoParametro):
+    return escribir("INSERT INTO ref.parametros (clave, valor) VALUES (%s, %s) RETURNING *",
+                    (nuevo.clave, nuevo.valor.strip()), f"El parámetro {nuevo.clave}")
+
+
+@app.patch("/parametros/{clave}", tags=["catálogos"], summary="Cambia el valor de un parámetro; queda auditado")
+def cambiar_parametro(clave: str, cambio: CambioParametro):
+    fila = escribir("UPDATE ref.parametros SET valor = %s WHERE clave = %s RETURNING *",
+                    (cambio.valor.strip(), clave), f"El parámetro {clave}")
+    if not fila:
+        raise HTTPException(404, f"No existe el parámetro {clave}")
+    return fila
+
+
+@app.delete("/parametros/{clave}", tags=["catálogos"], summary="Borra un parámetro; queda auditado")
+def eliminar_parametro(clave: str):
+    fila = escribir("DELETE FROM ref.parametros WHERE clave = %s RETURNING *", (clave,), f"El parámetro {clave}")
+    if not fila:
+        raise HTTPException(404, f"No existe el parámetro {clave}")
+    return {"eliminado": fila}
 
 
 # ---------------------------------------------------------------- investigar IP

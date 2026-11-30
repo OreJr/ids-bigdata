@@ -1,7 +1,7 @@
-/* Alertas: tabla filtrable y paginada; revisar o descartar cada alerta.
+/* Alertas: tabla filtrable y paginada; revisar, descartar o borrar cada alerta.
    Las alertas nuevas llegan en vivo y se insertan arriba (si no hay filtros). */
 import { consulta, on } from "../api.js";
-import { chipEstado, chipRegla, chipSev, enlaceIp, esc, fmtFecha, fmtNum, toast, NOMBRE_REGLA } from "../util.js";
+import { chipEstado, chipRegla, chipSev, conCarga, enlaceIp, esc, fmtFecha, fmtNum, toast, NOMBRE_REGLA } from "../util.js";
 
 const TAMANO = 25;
 
@@ -21,7 +21,7 @@ function fila(a, nueva = false) {
     <td class="num">${fmtNum(a.flujos)}</td>
     <td class="atenuado" style="font-size:12.5px">${esc(a.detalle ?? "")}</td>
     <td>${chipEstado(a.estado)}</td>
-    <td style="white-space:nowrap">${botones}</td>`;
+    <td style="white-space:nowrap">${botones} <button class="btn mini peligro" data-eliminar title="Borrar la alerta (queda auditado)">Borrar</button></td>`;
   return tr;
 }
 
@@ -29,7 +29,8 @@ export async function montar(raiz) {
   raiz.innerHTML = `
     <article class="tarjeta">
       <p class="texto-ayuda">Cada alerta la crea un <b>trigger</b> de PostgreSQL al insertar flujos que superan el umbral de una regla
-        en un minuto. Marcarla como <i>revisada</i> o <i>descartada</i> es definitivo: un trigger impide que vuelva a "nueva".</p>
+        en un minuto. Marcarla como <i>revisada</i> o <i>descartada</i> es definitivo: un trigger impide que vuelva a "nueva".
+        <i>Borrar</i> la elimina del todo (por ejemplo, un falso positivo) y queda en la auditoría.</p>
       <form class="filtros" id="filtros">
         <label class="campo"><span>Estado</span>
           <select name="estado"><option value="">todos</option><option>nueva</option><option>revisada</option><option>descartada</option></select></label>
@@ -83,6 +84,17 @@ export async function montar(raiz) {
   raiz.querySelector("#sig").onclick = () => { pagina++; cargar(); };
 
   cuerpo.addEventListener("click", async (e) => {
+    const borrar = e.target.closest("button[data-eliminar]");
+    if (borrar) {
+      const id = borrar.closest("tr").dataset.id;
+      if (!confirm(`¿Borrar la alerta #${id}? Queda registrado en la auditoría.`)) return;
+      try {
+        const r = await conCarga(borrar, consulta(`/alertas/${id}`, { metodo: "DELETE" }));
+        toast("Alerta borrada", r.nota, "ok", 7000);
+        await cargar();
+      } catch (err) { toast("No se pudo borrar", err.message, "error"); }
+      return;
+    }
     const b = e.target.closest("button[data-estado]");
     if (!b) return;
     const tr = b.closest("tr");

@@ -1,4 +1,5 @@
-/* Auditoría: cambios registrados por el trigger seg.tg_auditar en reglas, parámetros y lista de bloqueo. */
+/* Auditoría: cambios registrados por el trigger seg.tg_auditar en reglas, parámetros, lista de bloqueo,
+   catálogo de tipos de ataque y alertas borradas desde la web. */
 import { consulta } from "../api.js";
 import { esc, fmtFecha, fmtNum, toast } from "../util.js";
 
@@ -15,18 +16,21 @@ function diferencias(a) {
 }
 
 /** Identificador legible del registro afectado. */
-const registro = (a) => { const r = a.despues ?? a.antes ?? {}; return r.codigo ?? r.ip ?? r.clave ?? "—"; };
+const registro = (a) => {
+  const r = a.despues ?? a.antes ?? {};
+  return r.codigo ?? r.ip ?? r.clave ?? r.etiqueta ?? (a.tabla === "seg.alertas" ? `alerta #${r.id}` : "—");
+};
 
 export async function montar(raiz) {
   raiz.innerHTML = `
     <article class="tarjeta">
-      <p class="texto-ayuda">Cada INSERT, UPDATE o DELETE en <code>ref.reglas</code>, <code>ref.parametros</code> y
-        <code>seg.lista_bloqueo</code> queda aquí con el estado anterior y el nuevo. La columna <b>usuario</b> es el
+      <p class="texto-ayuda">Cada INSERT, UPDATE o DELETE en <code>ref.reglas</code>, <code>ref.parametros</code>,
+        <code>ref.tipo_ataque</code> y <code>seg.lista_bloqueo</code>, y cada alerta borrada desde la web, queda aquí con el estado anterior y el nuevo. La columna <b>usuario</b> es el
         <code>session_user</code>: el rol con el que se conectó quien hizo el cambio (p. ej. <code>svc_consulta</code> desde esta web).
         Los microservicios no pueden escribir ni borrar esta tabla.</p>
       <div class="filtros">
         <label class="campo"><span>Tabla</span>
-          <select id="tabla"><option value="">todas</option><option>ref.reglas</option><option>ref.parametros</option><option>seg.lista_bloqueo</option></select></label>
+          <select id="tabla"><option value="">todas</option><option>ref.reglas</option><option>ref.parametros</option><option>seg.lista_bloqueo</option><option>ref.tipo_ataque</option><option>seg.alertas</option></select></label>
       </div>
       <div class="tabla-cont"><table class="tabla">
         <thead><tr><th>Fecha (UTC)</th><th>Usuario</th><th>Tabla</th><th>Operación</th><th>Registro</th><th>Cambios</th></tr></thead>

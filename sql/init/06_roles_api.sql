@@ -32,6 +32,14 @@ GRANT UPDATE (umbral, activa)  ON ref.reglas        TO svc_consulta;
 GRANT INSERT (ip, motivo, origen) ON seg.lista_bloqueo TO svc_consulta;
 GRANT UPDATE (activa, motivo)     ON seg.lista_bloqueo TO svc_consulta;
 GRANT DELETE                      ON seg.lista_bloqueo TO svc_consulta;
+-- CRUD del catálogo de tipos de ataque (la etiqueta, clave primaria, no se cambia)
+GRANT INSERT, DELETE              ON ref.tipo_ataque   TO svc_consulta;
+GRANT UPDATE (categoria, es_ataque) ON ref.tipo_ataque TO svc_consulta;
+-- CRUD de parámetros (la clave no se cambia; bloqueo_min_alertas está protegido por trigger)
+GRANT INSERT, DELETE              ON ref.parametros    TO svc_consulta;
+GRANT UPDATE (valor)              ON ref.parametros    TO svc_consulta;
+-- Borrar alertas (p. ej. falsos positivos); queda auditado por trg_auditar_alertas
+GRANT DELETE                      ON seg.alertas       TO svc_consulta;
 GRANT EXECUTE ON PROCEDURE seg.sp_reevaluar_reglas(date) TO svc_consulta;
 GRANT EXECUTE ON PROCEDURE seg.sp_refrescar_perfiles()   TO svc_consulta;
 

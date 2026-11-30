@@ -11,8 +11,9 @@ CREATE SCHEMA IF NOT EXISTS seg;
 --  ref: catálogos y parámetros (se auditan con triggers)
 -- ---------------------------------------------------------------------
 CREATE TABLE ref.tipo_ataque (
-  etiqueta  text PRIMARY KEY,
-  categoria text NOT NULL,
+  -- sin "/" (va en la URL de la API) y de 1 a 60 caracteres
+  etiqueta  text PRIMARY KEY CHECK (etiqueta ~ '^[^/]{1,60}$'),
+  categoria text NOT NULL CHECK (length(trim(categoria)) BETWEEN 1 AND 60),
   es_ataque boolean NOT NULL
 );
 INSERT INTO ref.tipo_ataque (etiqueta, categoria, es_ataque) VALUES
@@ -48,8 +49,10 @@ INSERT INTO ref.reglas (codigo, descripcion, umbral, severidad) VALUES
   ('FLOOD',        'Una IP abre >= umbral flujos hacia el mismo destino:puerto en un minuto', 200, 4);
 
 CREATE TABLE ref.parametros (
-  clave text PRIMARY KEY,
-  valor text NOT NULL
+  clave text PRIMARY KEY CHECK (clave ~ '^[a-z][a-z0-9_]{0,59}$'),
+  valor text NOT NULL,
+  -- El trigger de respuesta convierte este valor a entero: si no lo fuera, fallaría cada alerta
+  CONSTRAINT ck_bloqueo_min_alertas CHECK (clave <> 'bloqueo_min_alertas' OR valor ~ '^[1-9][0-9]{0,5}$')
 );
 INSERT INTO ref.parametros VALUES ('bloqueo_min_alertas', '3');
 

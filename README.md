@@ -88,7 +88,10 @@ docker compose stop                                                    # apagar 
 docker compose down -v                                                 # borrar TODO, incluida la base (empezar de cero)
 ```
 
-- Recargar un día ya cargado: añade `--reemplazar` al paso `04_cargar_postgres.py`.
+- Recargar un día ya cargado: añade `--reemplazar` al paso `04_cargar_postgres.py`. Sin `--reemplazar`, si el día ya
+  está cargado el script se detiene al principio (unos segundos, sin arrancar Spark ni copiar nada) y retira de
+  `staging` cualquier resto de un intento anterior. Si el procedimiento rechaza la carga, o el día no tiene datos en
+  Silver, tampoco deja nada en `staging`.
 - PostgreSQL, los microservicios y el gateway tienen `restart: unless-stopped`: si Docker Desktop arranca con Windows,
   la web vuelve sola tras reiniciar el equipo. Spark y Metabase no, para no ocupar memoria si no se usan.
 - `sql/init/` solo se ejecuta cuando el volumen de PostgreSQL está vacío. Si cambias esos archivos, aplica el cambio a
@@ -102,7 +105,7 @@ sql/init/                 Se ejecutan solos la primera vez (volumen vacío), en 
   00_airflow_db.sql         base "airflow" (reservada para orquestación futura)
   01_esquema.sql            esquemas ref/staging/core/seg, tablas, particiones por día, vista materializada
   02_funciones_procedimientos.sql
-  03_triggers.sql           validación, reglas de detección, bloqueo, estados, auditoría
+  03_triggers.sql           validación, reglas de detección, bloqueo, estados, auditoría, protección de datos del sistema
   04_eventos.sql            triggers que hacen pg_notify (alertas_nuevas, bloqueos)
   05_vistas.sql             vistas para la API y Metabase
   06_roles_api.sql          un usuario por microservicio con el mínimo privilegio
@@ -110,8 +113,9 @@ sql/init/                 Se ejecutan solos la primera vez (volumen vacío), en 
 sql/manual/               Se ejecutan a mano: 04_indices.sql, 05_demo.sql
 spark/                    Pipeline: comun.py, 01_bronze.py, 02_silver.py, 03_gold.py, 04_cargar_postgres.py
 servicios/                Microservicios FastAPI (cada uno con main.py, Dockerfile, requirements.txt)
-  ingesta/                  POST /flujos, POST /simular/{tipo}, DELETE /simulaciones
-  consulta/                 panel, alertas, bloqueos (CRUD), reglas, IPs, resúmenes, detección, cargas, auditoría
+  ingesta/                  flujos (CRUD: POST, GET, DELETE /flujos), POST /simular/{tipo}, DELETE /simulaciones
+  consulta/                 panel, alertas (+DELETE), bloqueos, tipos de ataque y parámetros (CRUD), reglas, IPs,
+                            resúmenes, detección, cargas, auditoría
   notificador/              LISTEN de PostgreSQL → WebSocket /ws
 gateway/nginx.conf        Único punto de entrada (puerto 8080): web + /api/... + /ws
 web/                      Página web: HTML, CSS y JavaScript sin librerías (módulos ES)
@@ -156,7 +160,8 @@ Normalizado hasta 3FN, con dos copias **deliberadas** de datos históricos (como
 | `trg_alertas_respuesta` | Trigger (por sentencia) | IP con ≥ 3 alertas graves → `seg.lista_bloqueo` (respuesta automática). |
 | `trg_alertas_estado` | Trigger (por fila, BEFORE UPDATE) | Una alerta gestionada no puede volver a "nueva". |
 | `trg_alertas_notificar`, `trg_bloqueo_notificar_*` | Triggers (por sentencia) | `pg_notify` en los canales `alertas_nuevas` y `bloqueos` (tiempo real). |
-| `trg_auditar_*` | Triggers (por fila) | Auditan `ref.reglas`, `ref.parametros` y `seg.lista_bloqueo` con el usuario real (`session_user`). |
+| `trg_auditar_*` | Triggers (por fila) | Auditan `ref.reglas`, `ref.parametros`, `ref.tipo_ataque` y `seg.lista_bloqueo`, y las alertas borradas desde la API, con el usuario real (`session_user`). |
+| `trg_proteger_tipo_ataque`, `trg_proteger_parametros` | Triggers (por fila, BEFORE) | Impiden borrar o cambiar datos de los que depende la lógica: las etiquetas `BENIGN` y `DESCONOCIDA` y el parámetro `bloqueo_min_alertas`. |
 | `seg.v_alertas_diarias`, `v_top_ips`, `v_ataques_por_dia`, `v_cargas` | Vistas | Consultas listas para la API y Metabase. |
 
 **Reglas** (tabla `ref.reglas`, ajustables desde la web): PORTSCAN (≥ 50 puertos distintos por minuto, sev 3),
@@ -168,9 +173,9 @@ las filas nuevas; con lotes pequeños (ingesta en vivo, a menudo 1 fila por INSE
 de ese minuto e IP. Sin esto, un flujo en vivo nunca alcanzaría el umbral por sí solo.
 
 **Seguridad (mínimo privilegio)**: cada microservicio entra con su usuario. `svc_consulta` lee todo y solo puede
-cambiar el estado de las alertas, el umbral/activación de las reglas y gestionar la lista de bloqueo (CRUD completo:
-`POST`, `GET`, `PATCH` y `DELETE /bloqueos`);
-`svc_ingesta` inserta flujos y crea particiones; `svc_notificador` solo se conecta. Lo que exige más permisos lo
+cambiar el estado de las alertas (y borrarlas), el umbral/activación de las reglas, y hacer CRUD completo (`POST`, `GET`,
+`PATCH`, `DELETE`) de la lista de bloqueo, del catálogo de tipos de ataque y de los parámetros;
+`svc_ingesta` inserta, lee y borra flujos (solo los que no vienen de una carga batch) y crea particiones; `svc_notificador` solo se conecta. Lo que exige más permisos lo
 hacen funciones `SECURITY DEFINER` concretas. Nadie salvo el dueño puede escribir en la auditoría.
 
 ## La página web
@@ -179,9 +184,11 @@ Panel de monitoreo con estética de "red de nodos" (rojo/coral = ataque, azul = 
 | Sección | Qué permite |
 |---|---|
 | Panel | KPIs, **mapa de amenazas** animado en vivo, actividad, alertas por hora, composición del tráfico, IPs más peligrosas |
-| Alertas | Filtrar, paginar y marcar como revisada o descartada |
+| Alertas | Filtrar, paginar, marcar como revisada o descartada, y borrar (queda auditado) |
 | Bloqueos | CRUD: bloquear una IP a mano, desbloquear / volver a bloquear y eliminar (todo queda auditado) |
+| Flujos | CRUD: crear un flujo a mano (pasa por los triggers), listar con filtros y borrar los que no son de una carga |
 | Reglas | Ajustar umbrales, activar/desactivar y reevaluar un día |
+| Catálogos | CRUD del catálogo de tipos de ataque y de los parámetros; la base rechaza lo que rompería los datos |
 | Investigar IP | Riesgo, perfil, tráfico por etiqueta y alertas de una IP |
 | Simulador en vivo | Lanzar un escaneo, fuerza bruta o flood y ver la alerta llegar por WebSocket |
 | Pipeline | Diagrama de la arquitectura, cargas, rechazos y calidad de la detección |
@@ -215,9 +222,14 @@ instantánea por particiones.
 - **Triggers por sentencia con tablas de transición** (`REFERENCING NEW TABLE`): examinan el lote completo de una vez.
   Un trigger de bloqueo *por fila* se disparaba 27 veces con el mismo efecto y llenaba la auditoría de ruido.
 - **Índices después de la carga masiva**, no antes.
-- **Una caché nunca es la verdad**: `svc-ingesta` recuerda qué particiones diarias ya creó; si la base se recrea con el
-  servicio encendido, esa memoria miente ("no partition of relation flujos found for row"). Ahora, ante ese error,
-  olvida la caché, crea la partición y reintenta una vez.
+- **Una caché nunca es la verdad**: `svc-ingesta` recuerda qué particiones diarias ya creó y qué etiquetas existen; si
+  la base se recrea, o el catálogo cambia desde la web, esa memoria miente ("no partition of relation flujos found for
+  row", o rechazar una etiqueta recién creada). Ahora, ante esos casos, vuelve a leer la base y reintenta una vez.
+- **Las protecciones van en la base, no en la web**: claves foráneas, `CHECK` y triggers de protección impiden borrar
+  una etiqueta en uso, tocar los datos del sistema o guardar un `bloqueo_min_alertas` que no sea un entero (el trigger
+  de respuesta lo convierte a número: un valor como "tres" haría fallar cada alerta).
+- **Avisar solo de lo que cambia**: el aviso de bloqueos compara las filas antes y después (`OLD TABLE`); si no, vaciar
+  el enlace a una alerta borrada aparecía en la web como "IP bloqueada".
 - **nginx resuelve los nombres de los servicios en cada petición** (`resolver 127.0.0.11` + variables): si no, guarda la
   IP del arranque y, al recrear un microservicio, el gateway responde 502 hasta reiniciarlo.
 - **Sin partición `DEFAULT`**: un dato fuera de rango falla con un error claro.

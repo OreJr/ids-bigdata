@@ -6,22 +6,24 @@
 <!-- Fuente del documento entregable (máx. 5 páginas). Se imprime a PDF con:
      msedge --headless --print-to-pdf=docs/documento_proyecto.pdf docs/documento_proyecto.html -->
 <style>
-  @page { size: letter; margin: 1.5cm 1.6cm 1.6cm; }
+  @page { size: letter; margin: 1.3cm 1.6cm 1.4cm; }
   * { box-sizing: border-box; }
   body { font: 9.6pt/1.38 "Segoe UI", Arial, sans-serif; color: #1d1f24; margin: 0; }
   h1 { font-size: 17pt; margin: 0 0 2pt; }
   .sub { color: #555; margin: 0 0 10pt; font-size: 9.6pt; }
   h2 { font-size: 12pt; margin: 12pt 0 4pt; padding-bottom: 2pt; border-bottom: 1.5px solid #2f6fbf; color: #12365f; }
+  h2 { break-after: avoid; }
+  h2 + p { break-inside: avoid; }
   h3 { font-size: 10pt; margin: 8pt 0 3pt; }
   p { margin: 0 0 5pt; text-align: justify; }
   code { font: 8.6pt Consolas, monospace; background: #f1f3f6; padding: 0 2px; border-radius: 2px; }
-  table { width: 100%; border-collapse: collapse; margin: 3pt 0 6pt; font-size: 8.4pt; line-height: 1.3; }
+  table { width: 100%; border-collapse: collapse; margin: 3pt 0 6pt; font-size: 8.1pt; line-height: 1.28; }
   th { background: #e7eef8; text-align: left; font-weight: 600; }
   th, td { border: 1px solid #c9d2de; padding: 2.5pt 4pt; vertical-align: top; }
   td code { font-size: 7.9pt; background: none; padding: 0; }
   tr { break-inside: avoid; }
   figure { margin: 4pt 0 6pt; text-align: center; break-inside: avoid; }
-  figure img { width: 72%; }
+  figure img { width: 68%; }
   figcaption { font-size: 8.2pt; color: #555; margin-top: 2pt; }
   .salto { break-before: page; }
 </style>
@@ -36,7 +38,7 @@
 <p><b>Problema.</b> Un centro de operaciones de seguridad (SOC) recibe millones de flujos de red al día. Entre ellos se esconden escaneos de puertos, ataques de fuerza bruta contra FTP/SSH y denegaciones de servicio. Nadie puede revisarlos a mano: hay que guardarlos, aplicar reglas automáticas, responder (bloquear la IP) y dejar rastro de cada decisión.</p>
 <p><b>Datos.</b> El modelo sigue el dataset público CIC-IDS2017 (Canadian Institute for Cybersecurity, 3–7 de julio de 2017, ~2,8 millones de flujos, ~80 columnas, 15 etiquetas). Las pruebas usan un generador sintético con el mismo formato (200 000 flujos con ataques conocidos) y un seed SQL de ~19 000 flujos.</p>
 <p><b>Alcance.</b> Carga masiva con Spark (arquitectura medallion Bronze → Silver → Gold), ingesta en vivo por API, tres reglas de detección, bloqueo automático y manual, auditoría y un panel web. Fuera de alcance: bloquear tráfico en un firewall real y modelos de machine learning.</p>
-<p><b>Requisitos cubiertos.</b> 10 tablas (7 unidas por 5 claves foráneas), 5 funciones, 4 procedimientos con control de transacciones, 4 vistas + 1 materializada, 11 triggers, 3 microservicios REST con CRUD, <code>docker-compose</code> con volumen persistente y seed SQL.</p>
+<p><b>Requisitos cubiertos.</b> 10 tablas (7 unidas por 5 claves foráneas), 5 funciones, 4 procedimientos con control de transacciones, 4 vistas + 1 materializada, 15 triggers, 3 microservicios REST con CRUD de 5 recursos (flujos, alertas, bloqueos, tipos de ataque y parámetros), <code>docker-compose</code> con volumen persistente y seed SQL.</p>
 
 <h2>2. Arquitectura</h2>
 <p>Siete contenedores orquestados con <code>docker-compose</code> comparten una red interna de Docker. El navegador entra solo por el gateway y <b>nunca accede a la base de datos</b>; cada microservicio se conecta a PostgreSQL usando el nombre del servicio (<code>postgres</code>) como host.</p>
@@ -45,7 +47,7 @@
 
 <h2>3. Modelo entidad-relación</h2>
 <p>El núcleo son los <b>flujos</b> y las <b>alertas</b>: cada flujo tiene su tipo real y la carga de la que vino; cada alerta, la regla que la generó; cada bloqueo, la alerta que lo motivó.</p>
-<figure><img src="diagrama_er.png" alt="Diagrama entidad-relación" style="width:68%"><figcaption>Figura 2. Modelo entidad-relación: 10 tablas, 5 claves foráneas (PK = clave primaria, FK = clave foránea).</figcaption></figure>
+<figure><img src="diagrama_er.png" alt="Diagrama entidad-relación" style="width:64%"><figcaption>Figura 2. Modelo entidad-relación: 10 tablas, 5 claves foráneas (PK = clave primaria, FK = clave foránea).</figcaption></figure>
 <p><b>Normalización (3FN).</b> Cada tabla describe una sola cosa y cada atributo depende solo de su clave: la categoría de un ataque vive en <code>ref.tipo_ataque</code> y no se repite en cada flujo; el umbral, en <code>ref.reglas</code>. Hay tres copias <b>deliberadas</b> de datos históricos, como el precio en una línea de factura: <code>seg.alertas.severidad</code> (la severidad de la regla al crear la alerta), <code>seg.lista_bloqueo.alertas</code> y <code>core.cargas.filas_*</code> (recuentos en el momento del bloqueo o de la carga, que no deben cambiar si luego se purgan datos).</p>
 <p><b>Decisiones físicas.</b> <code>core.flujos</code> está particionada por día: una consulta de un día solo lee su partición y borrar un día es instantáneo. <code>staging.flujos</code> no tiene claves ni registro WAL para cargar rápido; la validación ocurre al pasar a <code>core</code>.</p>
 
@@ -53,9 +55,9 @@
 <p>Esquemas: <code>ref</code> (catálogos), <code>staging</code> (entrada), <code>core</code> (datos) y <code>seg</code> (seguridad). Horas en UTC.</p>
 <table>
 <tr><th style="width:15%">Tabla</th><th style="width:33%">Columnas (tipo)</th><th style="width:28%">Claves y restricciones</th><th>Qué guarda</th></tr>
-<tr><td><code>ref.tipo_ataque</code></td><td>etiqueta, categoria (text); es_ataque (boolean)</td><td>PK etiqueta</td><td>Las 15 etiquetas de CIC-IDS2017 + DESCONOCIDA, su familia y si son ataque</td></tr>
+<tr><td><code>ref.tipo_ataque</code></td><td>etiqueta, categoria (text); es_ataque (boolean)</td><td>PK etiqueta (1–60 caracteres, sin "/"); BENIGN y DESCONOCIDA protegidas por trigger</td><td>Las 15 etiquetas de CIC-IDS2017 + DESCONOCIDA, su familia y si son ataque</td></tr>
 <tr><td><code>ref.reglas</code></td><td>codigo, descripcion (text); umbral (integer); severidad (smallint); activa (boolean)</td><td>PK codigo; umbral &gt; 0; severidad 1–4</td><td>PORTSCAN (≥ 50 puertos/min), FUERZA_BRUTA (≥ 30 flujos a 21/22), FLOOD (≥ 200 al mismo destino)</td></tr>
-<tr><td><code>ref.parametros</code></td><td>clave, valor (text)</td><td>PK clave</td><td>Configuración, p. ej. <code>bloqueo_min_alertas = 3</code></td></tr>
+<tr><td><code>ref.parametros</code></td><td>clave, valor (text)</td><td>PK clave; CHECK: bloqueo_min_alertas entero &gt; 0 y no se puede borrar (trigger)</td><td>Configuración, p. ej. <code>bloqueo_min_alertas = 3</code></td></tr>
 <tr><td><code>staging.flujos</code></td><td>las 19 columnas del flujo; IP como text</td><td>sin claves, UNLOGGED</td><td>Lo que llega de Spark, sin validar</td></tr>
 <tr><td><code>staging.rechazados</code></td><td>columnas de staging + motivo (text), rechazado_en (timestamptz), carga_id (bigint)</td><td>FK carga_id → core.cargas</td><td>Filas que no pasaron la validación y por qué</td></tr>
 <tr><td><code>core.cargas</code></td><td>id, filas_cargadas, filas_rechazadas (bigint); dia (date); estado (text); inicio, fin (timestamptz)</td><td>PK id; estado ∈ en curso / ok</td><td>Una fila por ejecución de <code>sp_cargar_dia</code></td></tr>
@@ -86,21 +88,22 @@
 <tr><td><code>seg.v_alertas_diarias</code></td><td>alertas</td><td>Alertas por día y regla, y cuántas siguen sin revisar</td></tr>
 <tr><td><code>seg.v_cargas</code></td><td>cargas</td><td>Historial de cargas con duración y % de rechazo</td></tr>
 <tr><td><code>core.mv_perfil_ip</code> (materializada)</td><td>flujos</td><td>Perfil por IP (flujos, bytes, destinos, puertos); se guarda porque recalcularla en cada consulta es caro</td></tr>
-<tr><th colspan="3">Triggers (11)</th></tr>
+<tr><th colspan="3">Triggers (15)</th></tr>
 <tr><td><code>trg_flujos_validar</code><br>core.flujos · BEFORE, por fila</td><td><b>Validación</b>: rechaza puertos fuera de 0–65535 y duraciones negativas</td><td>Protege también los INSERT manuales y la ingesta en vivo</td></tr>
 <tr><td><code>trg_flujos_reglas</code><br>core.flujos · AFTER, por sentencia</td><td><b>Detección</b>: aplica PORTSCAN, FUERZA_BRUTA y FLOOD al lote insertado (tabla de transición) y crea alertas</td><td>Lote &gt; 5000 filas: cuenta solo lo nuevo; lote pequeño (en vivo): recuenta el minuto en core.flujos, si no un flujo nunca llegaría al umbral</td></tr>
 <tr><td><code>trg_alertas_respuesta</code><br>seg.alertas · AFTER, por sentencia</td><td><b>Respuesta automática</b>: IP con ≥ 3 alertas graves → lista_bloqueo, enlazada a su última alerta</td><td>Contiene al atacante sin esperar a un humano</td></tr>
 <tr><td><code>trg_alertas_estado</code><br>seg.alertas · BEFORE UPDATE</td><td><b>Regla de negocio</b>: una alerta revisada o descartada no vuelve a "nueva"</td><td>El historial de gestión del analista no se pierde</td></tr>
-<tr><td><code>trg_auditar_reglas</code>, <code>_parametros</code>, <code>_bloqueo</code> · AFTER, por fila</td><td><b>Auditoría</b>: guarda la fila antes y después y el rol real (session_user)</td><td>Los microservicios no pueden escribir ni borrar en seg.auditoria</td></tr>
+<tr><td><code>trg_auditar_reglas</code>, <code>_parametros</code>, <code>_tipo_ataque</code>, <code>_bloqueo</code>, <code>_alertas</code> · AFTER, por fila</td><td><b>Auditoría</b>: guarda la fila antes y después y el rol real (session_user); en alertas, solo los borrados de un analista (WHEN current_user = svc_consulta)</td><td>Los microservicios no pueden escribir ni borrar en seg.auditoria; los borrados masivos internos no llenan la auditoría de ruido</td></tr>
+<tr><td><code>trg_proteger_tipo_ataque</code>, <code>trg_proteger_parametros</code> · BEFORE, por fila</td><td><b>Protección</b>: impide cambiar o borrar BENIGN y DESCONOCIDA, y borrar bloqueo_min_alertas</td><td>Son datos de los que depende la lógica; el CRUD de la web no puede romperla</td></tr>
 <tr><td><code>trg_alertas_notificar</code>, <code>trg_bloqueo_notificar_ins</code>, <code>_upd</code>, <code>_del</code> · AFTER, por sentencia</td><td><b>Tiempo real</b>: pg_notify en los canales alertas_nuevas y bloqueos</td><td>El notificador los reenvía por WebSocket: la web se entera al instante</td></tr>
 </table>
 <p>Los triggers por sentencia examinan el lote entero de una vez (una versión por fila del bloqueo se disparaba 27 veces con el mismo efecto). Las funciones que necesitan más permisos que el microservicio que las invoca son SECURITY DEFINER con <code>search_path</code> fijo, y cada microservicio entra con su propio rol de mínimo privilegio.</p>
 
 <h2>6. API, datos de prueba y ejecución</h2>
-<p><b>API.</b> Tres microservicios FastAPI con documentación Swagger en <code>http://localhost:8080/api/&lt;servicio&gt;/docs</code>. <b>svc-ingesta</b> recibe flujos (<code>POST /flujos</code>, uno o lote ≤ 5000) y simula ataques; <b>svc-consulta</b> ofrece el CRUD completo de <code>/bloqueos</code> (POST, GET, PATCH, DELETE), alertas con filtros y paginación, reglas, ficha de IP, calidad de detección y auditoría, apoyado en las vistas, funciones y procedimientos; <b>svc-notificador</b> solo hace LISTEN y reenvía los avisos por WebSocket.</p>
+<p><b>API.</b> Tres microservicios FastAPI con documentación Swagger en <code>http://localhost:8080/api/&lt;servicio&gt;/docs</code>. <b>svc-ingesta</b> hace el CRUD de flujos (<code>POST</code>, uno o lote ≤ 5000; <code>GET</code> con filtros; <code>DELETE</code> de los que no vienen de una carga) y simula ataques; <b>svc-consulta</b> ofrece CRUD completo (POST, GET, PATCH, DELETE) de <code>/bloqueos</code>, <code>/tipos-ataque</code> y <code>/parametros</code>, alertas con filtros, paginación, cambio de estado y borrado, reglas, ficha de IP, calidad de detección y auditoría, apoyado en las vistas, funciones y procedimientos; <b>svc-notificador</b> solo hace LISTEN y reenvía los avisos por WebSocket.</p>
 <p><b>Seed (<code>sql/init/07_seed.sql</code>).</b> Al crear la base se cargan 18 000 flujos normales, seis ataques del 3 de julio de 2017 y 5 filas inválidas <b>a través de <code>sp_cargar_dia</code></b>: las alertas y los bloqueos los crean los triggers, no el script. Resultado: 19 045 flujos y 5 rechazos; 3 PORTSCAN, 3 FUERZA_BRUTA y 2 FLOOD (uno es un falso positivo, descartado); 2 IPs bloqueadas automáticamente y 1 a mano; F1 0,83. La carga sintética del 5 de julio con Spark añade 211 038 flujos y 28 alertas.</p>
 <p><b>Ejecución.</b> <code>docker compose up -d --build</code> levanta todo y crea la base con el seed; la web queda en <code>http://localhost:8080</code>. Los pasos de Spark están en el README.</p>
-<p><b>Lecciones.</b> LISTEN necesita autocommit; nginx debe volver a resolver los nombres de los servicios o responde 502 al recrear uno; los índices se crean después de la carga masiva.</p>
+<p><b>Lecciones.</b> LISTEN necesita autocommit; nginx debe volver a resolver los nombres de los servicios o responde 502 al recrear uno; los índices se crean después de la carga masiva; una caché en memoria (particiones, etiquetas) debe volver a leer la base cuando falla.</p>
 
 </body>
 </html>

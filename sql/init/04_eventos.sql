@@ -67,6 +67,18 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   r record;
 BEGIN
+  -- En un UPDATE solo se avisa si cambió algo que se ve (activa o motivo). Así, vaciar alerta_id al
+  -- borrar una alerta enlazada no aparece en la web como "IP bloqueada". "viejos" (las filas antes del
+  -- cambio) solo existe en el trigger de UPDATE, por eso va en su propia rama.
+  IF TG_OP = 'UPDATE' THEN
+    FOR r IN SELECT c.* FROM cambios c JOIN viejos v USING (ip)
+              WHERE (c.activa, c.motivo) IS DISTINCT FROM (v.activa, v.motivo) LOOP
+      PERFORM pg_notify('bloqueos', json_build_object(
+        'tipo', 'bloqueo', 'operacion', TG_OP, 'ip', host(r.ip), 'activa', r.activa, 'origen', r.origen,
+        'motivo', r.motivo, 'alertas', r.alertas, 'alerta_id', r.alerta_id, 'desde', r.desde)::text);
+    END LOOP;
+    RETURN NULL;
+  END IF;
   FOR r IN SELECT * FROM cambios LOOP
     PERFORM pg_notify('bloqueos', json_build_object(
       'tipo',      'bloqueo',
@@ -89,7 +101,7 @@ CREATE TRIGGER trg_bloqueo_notificar_ins
 
 CREATE TRIGGER trg_bloqueo_notificar_upd
   AFTER UPDATE ON seg.lista_bloqueo
-  REFERENCING NEW TABLE AS cambios
+  REFERENCING OLD TABLE AS viejos NEW TABLE AS cambios
   FOR EACH STATEMENT EXECUTE FUNCTION seg.tg_bloqueo_notificar();
 
 CREATE TRIGGER trg_bloqueo_notificar_del

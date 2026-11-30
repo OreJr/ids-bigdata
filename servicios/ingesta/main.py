@@ -6,6 +6,10 @@ Al insertar, el trigger trg_flujos_reglas evalúa las reglas en ese mismo
 momento; si se crea una alerta, el trigger de eventos hace NOTIFY y el
 notificador la empuja al navegador por WebSocket.
 
+También ofrece el CRUD de flujos que usa la web: crear (POST /flujos), leer
+(GET /flujos con filtros, GET /flujos/{id}) y borrar los que no vienen de una
+carga batch (DELETE /flujos/{id}). Un flujo es un hecho registrado: no se edita.
+
 Se conecta como svc_ingesta (mínimo privilegio, ver sql/init/06_roles_api.sql).
 Documentación interactiva: http://localhost:8080/api/ingesta/docs
 """
@@ -54,8 +58,7 @@ particiones_listas: set[date] = set()
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
     pool.open(wait=True, timeout=30)
-    with pool.connection() as conn:
-        etiquetas_validas.update(r["etiqueta"] for r in conn.execute("SELECT etiqueta FROM ref.tipo_ataque"))
+    _recargar_etiquetas()
     yield
     pool.close()
 
@@ -138,8 +141,20 @@ def _copiar(conn: psycopg.Connection, filas: list[tuple]) -> None:
                 copia.write_row(fila)
 
 
+def _recargar_etiquetas() -> None:
+    """Vuelve a leer el catálogo: las etiquetas se pueden crear o borrar desde la web (CRUD)."""
+    with pool.connection() as conn:
+        nuevas = {r["etiqueta"] for r in conn.execute("SELECT etiqueta FROM ref.tipo_ataque")}
+    etiquetas_validas.clear()
+    etiquetas_validas.update(nuevas)
+
+
 def _insertar(flujos: list[Flujo]) -> RespuestaIngesta:
     inicio = time.perf_counter()
+    # La caché de etiquetas puede estar desactualizada (alguien creó una en la web): ante una
+    # etiqueta que no conoce, la recarga UNA vez antes de rechazarla.
+    if {f.etiqueta or "DESCONOCIDA" for f in flujos} - etiquetas_validas:
+        _recargar_etiquetas()
     filas = []
     for f in flujos:
         etiqueta = f.etiqueta or "DESCONOCIDA"
@@ -166,6 +181,10 @@ def _insertar(flujos: list[Flujo]) -> RespuestaIngesta:
                     raise HTTPException(422, e.diag.message_primary)
                 particiones_listas.difference_update(dias)
                 _asegurar_particiones(conn, dias)
+            except psycopg.errors.ForeignKeyViolation:
+                # La etiqueta estaba en la caché pero ya se borró del catálogo
+                _recargar_etiquetas()
+                raise HTTPException(422, "Alguna etiqueta ya no existe en el catálogo de tipos de ataque")
             except (psycopg.errors.RaiseException, psycopg.errors.DataError,
                     psycopg.errors.IntegrityError) as e:
                 raise HTTPException(422, e.diag.message_primary)
@@ -193,12 +212,74 @@ def ingresar_flujos(cuerpo: Flujo | list[Flujo]):
     return _insertar(flujos)
 
 
+@app.get("/flujos", tags=["ingesta"], summary="Lista de flujos con filtros y paginación (los más recientes primero)")
+def listar_flujos(
+    src_ip: str | None = None,
+    dst_ip: str | None = None,
+    etiqueta: str | None = None,
+    dia: date | None = Query(None, description="solo ese día (UTC); usa solo su partición"),
+    origen: Literal["manual", "carga"] | None = Query(None, description="manual = en vivo o a mano (sin carga_id)"),
+    pagina: int = Query(1, ge=1),
+    tamano: int = Query(50, ge=1, le=200),
+):
+    condiciones, p = ["true"], {}
+    for campo, valor in (("src_ip", src_ip), ("dst_ip", dst_ip)):
+        if valor:
+            try:
+                p[campo] = str(ip_address(valor.strip()))
+            except ValueError:
+                raise HTTPException(422, f"IP inválida: {valor}")
+            condiciones.append(f"{campo} = %({campo})s::inet")
+    if etiqueta:
+        condiciones.append("etiqueta = %(etiqueta)s"); p["etiqueta"] = etiqueta
+    if dia:
+        condiciones.append("ts >= %(dia)s::date AND ts < %(dia)s::date + 1"); p["dia"] = dia
+    if origen:
+        condiciones.append("carga_id IS NULL" if origen == "manual" else "carga_id IS NOT NULL")
+    donde = " AND ".join(condiciones)
+    with pool.connection() as conn:
+        total = conn.execute(f"SELECT count(*) AS n FROM core.flujos WHERE {donde}", p).fetchone()["n"]
+        datos = conn.execute(
+            f"""SELECT id, ts, src_ip, src_port, dst_ip, dst_port, protocol, duration_us,
+                       fwd_pkts, bwd_pkts, fwd_bytes, bwd_bytes, syn, etiqueta, carga_id
+                  FROM core.flujos WHERE {donde}
+                 ORDER BY ts DESC, id DESC LIMIT %(lim)s OFFSET %(off)s""",
+            {**p, "lim": tamano, "off": (pagina - 1) * tamano}).fetchall()
+    return {"total": total, "pagina": pagina, "tamano": tamano, "datos": datos}
+
+
+@app.get("/flujos/{id_flujo}", tags=["ingesta"], summary="Un flujo por su id")
+def ver_flujo(id_flujo: int):
+    with pool.connection() as conn:
+        fila = conn.execute("SELECT * FROM core.flujos WHERE id = %s", (id_flujo,)).fetchone()
+    if not fila:
+        raise HTTPException(404, f"No existe el flujo {id_flujo}")
+    return fila
+
+
+@app.delete("/flujos/{id_flujo}", tags=["ingesta"],
+            summary="Borra un flujo creado en vivo o a mano (los de una carga batch no se tocan)")
+def eliminar_flujo(id_flujo: int):
+    with pool.connection() as conn:
+        fila = conn.execute("""DELETE FROM core.flujos WHERE id = %s AND carga_id IS NULL
+                               RETURNING id, ts, src_ip, dst_ip, dst_port, etiqueta""", (id_flujo,)).fetchone()
+        if fila:
+            return {"eliminado": fila,
+                    "nota": "Las alertas que ya generó este flujo no se borran (son un registro aparte)."}
+        existe = conn.execute("SELECT carga_id FROM core.flujos WHERE id = %s", (id_flujo,)).fetchone()
+    if existe:
+        raise HTTPException(409, f"El flujo {id_flujo} pertenece a la carga batch #{existe['carga_id']}: "
+                                 "para cambiar esos datos se recarga el día (--reemplazar)")
+    raise HTTPException(404, f"No existe el flujo {id_flujo}")
+
+
 @app.post("/simular/{tipo}", tags=["simulador"],
           summary="Simula un ataque enviando sus flujos uno por uno, como llegarían en vivo")
 def simular_ataque(
     tipo: Literal["portscan", "fuerza_bruta", "flood"],
     src_ip: IPv4Address | None = Query(None, description="IP atacante. Si falta, se elige una al azar de 203.0.113.0/24. "
-                                                         "Repite la misma IP 3 veces para provocar un bloqueo."),
+                                                         "Repite la misma IP 3 veces (cualquier tipo) para provocar un bloqueo: "
+                                                         "si el minuto ya tiene esa alerta, el ataque va al minuto siguiente."),
     cantidad: int | None = Query(None, ge=1, le=1000, description="Flujos a enviar (por defecto, lo justo para superar el umbral)"),
     pausa_ms: int = Query(0, ge=0, le=100, description="Pausa entre flujos, para verlos llegar de a poco"),
 ):
@@ -208,6 +289,20 @@ def simular_ataque(
     # Todos los flujos caen en el mismo segundo (y por tanto en el mismo minuto que evalúan
     # las reglas); se separan por milisegundos para mantener el orden.
     base = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+
+    # La base registra UNA alerta por regla, IP y minuto. Si esta IP ya tiene una alerta de esta
+    # regla en el minuto actual (p. ej. se repite el mismo ataque para provocar un bloqueo), el
+    # ataque se coloca en el siguiente minuto libre; si no, repetirlo no generaría alertas nuevas.
+    regla = {"portscan": "PORTSCAN", "fuerza_bruta": "FUERZA_BRUTA", "flood": "FLOOD"}[tipo]
+    minuto = base.replace(second=0)
+    with pool.connection() as conn:
+        ocupados = {r["ventana"] for r in conn.execute(
+            "SELECT ventana FROM seg.alertas WHERE regla = %s AND src_ip = %s::inet AND ventana >= %s",
+            (regla, ip, minuto))}
+    if minuto in ocupados:
+        while minuto in ocupados:
+            minuto += timedelta(minutes=1)
+        base = minuto
     puertos = random.sample(range(1, 65536), n) if tipo == "portscan" else None
     flujos = [
         Flujo(ts=base + timedelta(microseconds=i * 1000 % 1_000_000),
