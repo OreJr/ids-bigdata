@@ -1,6 +1,7 @@
 --  FUNCIONES
 
--- Puntaje de riesgo de una IP (0 a 100): suma de severidades de sus alertas + recargo si está bloqueada
+-- Puntaje de riesgo de una IP (0 a 100): suma de severidades de sus alertas + recargo si está bloqueada.
+-- Las alertas descartadas (falsos positivos) no suman.
 CREATE OR REPLACE FUNCTION seg.fn_riesgo_ip(
   p_ip    inet,
   p_desde timestamp DEFAULT '-infinity',
@@ -10,7 +11,8 @@ LANGUAGE sql STABLE AS $$
   SELECT LEAST(100,
            coalesce((SELECT sum(severidad) * 5
                        FROM seg.alertas
-                      WHERE src_ip = p_ip AND ventana >= p_desde AND ventana < p_hasta), 0)
+                      WHERE src_ip = p_ip AND ventana >= p_desde AND ventana < p_hasta
+                        AND estado <> 'descartada'), 0)
          + CASE WHEN EXISTS (SELECT 1 FROM seg.lista_bloqueo WHERE ip = p_ip AND activa) THEN 20 ELSE 0 END
          )::numeric(5,1);
 $$;
@@ -164,38 +166,48 @@ BEGIN
 END $$;
 
 -- Reevalúa las reglas de un día con los umbrales actuales (sin recargar los datos).
+-- Calcula las alertas que corresponden según las reglas activas; borra las del día que ya no
+-- corresponden e inserta las que faltan. Las que siguen siendo válidas no se tocan: conservan
+-- su id y su estado (revisada o descartada), y los bloqueos siguen enlazados a ellas.
 -- SECURITY DEFINER: la API de consulta no puede borrar ni insertar alertas directamente.
 CREATE OR REPLACE PROCEDURE seg.sp_reevaluar_reglas(p_fecha date)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  DELETE FROM seg.alertas WHERE ventana >= p_fecha AND ventana < p_fecha + 1;
-
+  WITH candidatas AS (
+    SELECT date_trunc('minute', f.ts) AS ventana, r.codigo AS regla, f.src_ip,
+           NULL::inet AS dst_ip, NULL::integer AS dst_port, r.severidad, count(*) AS flujos,
+           'puertos destino distintos: ' || count(DISTINCT f.dst_port) AS detalle
+      FROM core.flujos f, ref.reglas r
+     WHERE r.codigo = 'PORTSCAN' AND r.activa AND f.ts >= p_fecha AND f.ts < p_fecha + 1
+     GROUP BY date_trunc('minute', f.ts), f.src_ip, r.codigo, r.severidad, r.umbral
+    HAVING count(DISTINCT f.dst_port) >= r.umbral
+    UNION ALL
+    SELECT date_trunc('minute', f.ts), r.codigo, f.src_ip, NULL, NULL, r.severidad, count(*),
+           'flujos hacia 21/22: ' || count(*)
+      FROM core.flujos f, ref.reglas r
+     WHERE r.codigo = 'FUERZA_BRUTA' AND r.activa AND f.dst_port IN (21, 22)
+       AND f.ts >= p_fecha AND f.ts < p_fecha + 1
+     GROUP BY date_trunc('minute', f.ts), f.src_ip, r.codigo, r.severidad, r.umbral
+    HAVING count(*) >= r.umbral
+    UNION ALL
+    SELECT date_trunc('minute', f.ts), r.codigo, f.src_ip, f.dst_ip, f.dst_port, r.severidad, count(*),
+           'flujos al mismo destino: ' || count(*)
+      FROM core.flujos f, ref.reglas r
+     WHERE r.codigo = 'FLOOD' AND r.activa AND f.ts >= p_fecha AND f.ts < p_fecha + 1
+     GROUP BY date_trunc('minute', f.ts), f.src_ip, f.dst_ip, f.dst_port, r.codigo, r.severidad, r.umbral
+    HAVING count(*) >= r.umbral
+  ),
+  sobrantes AS (
+    DELETE FROM seg.alertas a
+     WHERE a.ventana >= p_fecha AND a.ventana < p_fecha + 1
+       AND NOT EXISTS (SELECT 1 FROM candidatas c
+                        WHERE c.regla = a.regla AND c.src_ip = a.src_ip AND c.ventana = a.ventana
+                          AND c.dst_ip IS NOT DISTINCT FROM a.dst_ip
+                          AND c.dst_port IS NOT DISTINCT FROM a.dst_port)
+  )
+  -- Las candidatas que ya existían chocan con uq_alertas y se ignoran: se conservan tal cual.
   INSERT INTO seg.alertas (ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle)
-  SELECT date_trunc('minute', f.ts), r.codigo, f.src_ip, NULL, NULL, r.severidad, count(*),
-         'puertos destino distintos: ' || count(DISTINCT f.dst_port)
-    FROM core.flujos f, ref.reglas r
-   WHERE r.codigo = 'PORTSCAN' AND r.activa AND f.ts >= p_fecha AND f.ts < p_fecha + 1
-   GROUP BY date_trunc('minute', f.ts), f.src_ip, r.codigo, r.severidad, r.umbral
-  HAVING count(DISTINCT f.dst_port) >= r.umbral
-  ON CONFLICT DO NOTHING;
-
-  INSERT INTO seg.alertas (ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle)
-  SELECT date_trunc('minute', f.ts), r.codigo, f.src_ip, NULL, NULL, r.severidad, count(*),
-         'flujos hacia 21/22: ' || count(*)
-    FROM core.flujos f, ref.reglas r
-   WHERE r.codigo = 'FUERZA_BRUTA' AND r.activa AND f.dst_port IN (21, 22)
-     AND f.ts >= p_fecha AND f.ts < p_fecha + 1
-   GROUP BY date_trunc('minute', f.ts), f.src_ip, r.codigo, r.severidad, r.umbral
-  HAVING count(*) >= r.umbral
-  ON CONFLICT DO NOTHING;
-
-  INSERT INTO seg.alertas (ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle)
-  SELECT date_trunc('minute', f.ts), r.codigo, f.src_ip, f.dst_ip, f.dst_port, r.severidad, count(*),
-         'flujos al mismo destino: ' || count(*)
-    FROM core.flujos f, ref.reglas r
-   WHERE r.codigo = 'FLOOD' AND r.activa AND f.ts >= p_fecha AND f.ts < p_fecha + 1
-   GROUP BY date_trunc('minute', f.ts), f.src_ip, f.dst_ip, f.dst_port, r.codigo, r.severidad, r.umbral
-  HAVING count(*) >= r.umbral
+  SELECT ventana, regla, src_ip, dst_ip, dst_port, severidad, flujos, detalle FROM candidatas
   ON CONFLICT DO NOTHING;
 END $$;
 

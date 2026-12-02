@@ -10,9 +10,9 @@ import { esc, fmtFecha, fmtNum, toast, conCarga } from "../util.js";
 
 export async function montar(raiz) {
   raiz.innerHTML = `
-    <p class="texto-ayuda">Cuando una IP acumula <b>3 o más alertas graves</b> (parámetro <code>bloqueo_min_alertas</code>),
+    <p class="texto-ayuda">Cuando una IP acumula <b>3 o más alertas graves</b> no descartadas (parámetro <code>bloqueo_min_alertas</code>),
       el trigger <code>trg_alertas_respuesta</code> la añade aquí sin intervención humana. También se puede bloquear una IP
-      a mano, desbloquearla o eliminarla de la lista. Cada cambio queda auditado con el usuario que lo hizo (<code>svc_consulta</code>).</p>
+      a mano (si luego acumula alertas, conserva su motivo), desbloquearla o eliminarla de la lista. Cada cambio queda auditado con el usuario que lo hizo (<code>svc_consulta</code>).</p>
     <article class="tarjeta" style="--i:0;margin-bottom:18px">
       <header class="cab"><h3 class="etiqueta roja">Bloquear una IP a mano</h3><span class="sub">POST /bloqueos · origen = manual</span></header>
       <form class="filtros" id="nuevo" style="margin-bottom:0">

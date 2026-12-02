@@ -30,6 +30,7 @@ export async function montar(raiz) {
     <article class="tarjeta">
       <p class="texto-ayuda">Cada alerta la crea un <b>trigger</b> de PostgreSQL al insertar flujos que superan el umbral de una regla
         en un minuto. Marcarla como <i>revisada</i> o <i>descartada</i> es definitivo: un trigger impide que vuelva a "nueva".
+        Una alerta descartada (falso positivo) no cuenta para el bloqueo automático ni para el riesgo de la IP.
         <i>Borrar</i> la elimina del todo (por ejemplo, un falso positivo) y queda en la auditoría.</p>
       <form class="filtros" id="filtros">
         <label class="campo"><span>Estado</span>

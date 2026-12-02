@@ -129,17 +129,17 @@ Normalizado hasta 3FN, con dos copias **deliberadas** de datos históricos (como
 | Objeto | Tipo | Qué hace |
 |---|---|---|
 | `core.sp_cargar_dia(fecha, reemplazar)` | **Procedimiento** | Mueve un día de `staging` a `core` **hora por hora con COMMIT por lote**; las filas inválidas van a `staging.rechazados` con su motivo; registra la carga en `core.cargas`. |
-| `seg.sp_reevaluar_reglas(fecha)` | Procedimiento | Recalcula las alertas de un día con los umbrales actuales, sin recargar datos. |
+| `seg.sp_reevaluar_reglas(fecha)` | Procedimiento | Recalcula las alertas de un día con los umbrales actuales, sin recargar datos; las alertas que siguen siendo válidas conservan su estado. |
 | `seg.sp_refrescar_perfiles()` | Procedimiento | Refresca la vista materializada `core.mv_perfil_ip`. |
 | `core.sp_purgar_particiones(fecha)` | Procedimiento | Elimina los días anteriores a una fecha con un `DROP` instantáneo. |
-| `seg.fn_riesgo_ip(ip, desde, hasta)` | **Función** | Puntaje de riesgo 0–100 de una IP. |
+| `seg.fn_riesgo_ip(ip, desde, hasta)` | **Función** | Puntaje de riesgo 0–100 de una IP (no cuenta las alertas descartadas). |
 | `seg.fn_es_portscan(ip, desde, ventana)` | Función | ¿La IP escaneó puertos en esa ventana? |
 | `seg.fn_resumen_ataques(fecha)` | Función | Ataques etiquetados del día por categoría. |
 | `seg.fn_tasa_deteccion(desde, hasta)` | Función | **Precisión, exhaustividad y F1** de las reglas frente a la etiqueta real. |
 | `core.fn_crear_particion(dia)` | Función | Crea la partición de un día (solo fechas entre 2017-01-01 y mañana). |
 | `trg_flujos_validar` | **Trigger** (por fila, BEFORE) | Rechaza puertos fuera de rango y duraciones negativas, incluso en inserciones manuales. |
 | `trg_flujos_reglas` | Trigger (**por sentencia**, AFTER) | Detecta PORTSCAN, FUERZA_BRUTA y FLOOD y crea alertas (ver abajo sus dos modos). |
-| `trg_alertas_respuesta` | Trigger (por sentencia) | IP con ≥ 3 alertas graves → `seg.lista_bloqueo` (respuesta automática). |
+| `trg_alertas_respuesta` | Trigger (por sentencia) | IP con ≥ 3 alertas graves no descartadas → `seg.lista_bloqueo` (respuesta automática); en un bloqueo manual conserva el motivo. |
 | `trg_alertas_estado` | Trigger (por fila, BEFORE UPDATE) | Una alerta gestionada no puede volver a "nueva". |
 | `trg_alertas_notificar`, `trg_bloqueo_notificar_*` | Triggers (por sentencia) | `pg_notify` en los canales `alertas_nuevas` y `bloqueos` (tiempo real). |
 | `trg_auditar_*` | Triggers (por fila) | Auditan `ref.reglas`, `ref.parametros`, `ref.tipo_ataque` y `seg.lista_bloqueo`, y las alertas borradas desde la API, con el usuario real (`session_user`). |

@@ -98,18 +98,23 @@ LANGUAGE plpgsql AS $$
 DECLARE
   v_min integer := (SELECT valor::integer FROM ref.parametros WHERE clave = 'bloqueo_min_alertas');
 BEGIN
+  -- Las alertas descartadas (falsos positivos) no cuentan para el bloqueo.
   INSERT INTO seg.lista_bloqueo (ip, motivo, alertas, alerta_id)
   SELECT g.src_ip, format('Reincidencia: %s alertas graves', g.n), g.n, g.ultima
     FROM (SELECT a.src_ip, count(*) AS n, max(a.id) AS ultima
             FROM seg.alertas a
-           WHERE a.severidad >= 3
+           WHERE a.severidad >= 3 AND a.estado <> 'descartada'
              AND a.src_ip IN (SELECT src_ip FROM nuevas WHERE severidad >= 3)
            GROUP BY a.src_ip) g
    WHERE g.n >= v_min
   -- Si ya estaba (bloqueo previo, automático o manual), se actualizan el recuento y la
-  -- alerta enlazada; no se reactiva un bloqueo que un analista desactivó.
+  -- alerta enlazada; no se reactiva un bloqueo que un analista desactivó. En un bloqueo
+  -- manual se conserva el motivo que escribió el analista.
   ON CONFLICT (ip) DO UPDATE
-     SET alertas = EXCLUDED.alertas, motivo = EXCLUDED.motivo, alerta_id = EXCLUDED.alerta_id
+     SET alertas = EXCLUDED.alertas,
+         motivo = CASE WHEN seg.lista_bloqueo.origen = 'manual' THEN seg.lista_bloqueo.motivo
+                       ELSE EXCLUDED.motivo END,
+         alerta_id = EXCLUDED.alerta_id
    WHERE seg.lista_bloqueo.alertas IS DISTINCT FROM EXCLUDED.alertas
       OR seg.lista_bloqueo.alerta_id IS NULL;
   RETURN NULL;

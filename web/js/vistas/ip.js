@@ -37,7 +37,7 @@ export async function montar(raiz, ip) {
             ${medidor(Number(d.riesgo), { sub: "riesgo" })}
             <div>
               <h2>${esc(d.ip)}</h2>
-              <p class="texto-ayuda" style="margin-bottom:10px">Riesgo = suma de severidades de sus alertas × 5, +20 si está bloqueada (máx. 100).</p>
+              <p class="texto-ayuda" style="margin-bottom:10px">Riesgo = suma de severidades de sus alertas no descartadas × 5, +20 si está bloqueada (máx. 100).</p>
               ${d.bloqueo
                 ? `<p>${d.bloqueo.activa ? '<span class="chip sev-4">bloqueada</span>' : '<span class="chip">desbloqueada</span>'}
                      <span class="atenuado" style="font-size:13px"> ${esc(d.bloqueo.motivo)}</span></p>

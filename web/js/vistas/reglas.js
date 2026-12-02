@@ -34,7 +34,8 @@ export async function montar(raiz) {
     <div class="separador"></div>
     <article class="tarjeta" style="--i:4">
       <header class="cab"><h3 class="etiqueta">Reevaluar un día</h3><span class="sub">CALL seg.sp_reevaluar_reglas(fecha)</span></header>
-      <p class="texto-ayuda">Borra las alertas de ese día y las recalcula con los umbrales actuales, sin recargar los datos.
+      <p class="texto-ayuda">Recalcula las alertas de ese día con los umbrales actuales, sin recargar los datos: quita las que
+        ya no superan el umbral y añade las nuevas. Las que siguen siendo válidas conservan su estado (revisada o descartada).
         Útil para ver cómo cambia la detección al afinar una regla.</p>
       <div class="filtros">
         <label class="campo"><span>Día</span><input type="date" id="dia" value="${esc(ultimoDia)}"></label>
