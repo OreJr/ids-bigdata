@@ -1,6 +1,4 @@
--- =====================================================================
 --  TRIGGERS
--- =====================================================================
 
 -- 1) Validación por fila (última defensa: protege también inserciones manuales)
 CREATE OR REPLACE FUNCTION core.tg_flujos_validar() RETURNS trigger
@@ -94,7 +92,7 @@ CREATE TRIGGER trg_flujos_reglas
   FOR EACH STATEMENT EXECUTE FUNCTION seg.tg_flujos_reglas();
 
 -- 3) Respuesta automática, por SENTENCIA: las IP con alertas graves reincidentes entran a la lista de bloqueo.
---    (Una versión FOR EACH ROW se disparaba una vez por alerta con el mismo resultado y llenaba la auditoría.)
+--    (Una versión FOR EACH ROW se dispararía una vez por alerta con el mismo resultado y llenaría la auditoría.)
 CREATE OR REPLACE FUNCTION seg.tg_alertas_respuesta() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE

@@ -1,4 +1,3 @@
--- =====================================================================
 --  SEED · datos de prueba representativos (lunes 2017-07-03)
 --
 --  Se ejecuta solo, al crear la base por primera vez. Así el sistema tiene
@@ -21,13 +20,10 @@
 --    · 5 filas inválidas -> staging.rechazados
 --    · 1 bloqueo manual de ejemplo (CRUD) y 1 alerta revisada
 --  Las IP 198.51.100.0/24 (TEST-NET-2) son de documentación: no existen en Internet.
--- =====================================================================
 
 SELECT setseed(0.42);
 
--- ---------------------------------------------------------------------
 --  1) Tráfico normal: 18 000 flujos entre las 08:00 y las 17:00
--- ---------------------------------------------------------------------
 INSERT INTO staging.flujos (flow_id, src_ip, src_port, dst_ip, dst_port, protocol, ts, duration_us,
                             fwd_pkts, bwd_pkts, fwd_bytes, bwd_bytes, bytes_s, pkts_s,
                             syn, rst, psh, ack, etiqueta)
@@ -56,9 +52,7 @@ SELECT format('%s-%s-%s-%s-%s', src, dst, sport, dport, proto),
           FROM (SELECT random() a, random() b, random() c, random() d, random() e
                   FROM generate_series(1, 18000)) r) x;
 
--- ---------------------------------------------------------------------
 --  2) Ataques (con su etiqueta real de CIC-IDS2017)
--- ---------------------------------------------------------------------
 -- Plantilla común: flujos cortos de 1-2 paquetes con SYN, como los de un ataque automatizado
 CREATE TEMP TABLE ataque (src text, dst text, dport int, ts timestamp, etiqueta text);
 
@@ -110,9 +104,7 @@ SELECT format('%s-%s-%s-%s-6', src, dst, sport, dport),
                     ELSE 50 + floor(random() * 5000)::bigint END AS dur
           FROM ataque a) x;
 
--- ---------------------------------------------------------------------
 --  3) Filas inválidas: el procedimiento las aparta con su motivo
--- ---------------------------------------------------------------------
 INSERT INTO staging.flujos (src_ip, src_port, dst_ip, dst_port, protocol, ts, duration_us, etiqueta) VALUES
   ('10.0.0.999',     50000, '192.168.10.50', 80,    6, '2017-07-03 09:00:01', 1000, 'BENIGN'),     -- IP de origen inválida
   ('192.168.10.11',  50001, '192.168.10.50', 70000, 6, '2017-07-03 09:00:02', 1000, 'BENIGN'),     -- puerto fuera de rango
@@ -120,15 +112,11 @@ INSERT INTO staging.flujos (src_ip, src_port, dst_ip, dst_port, protocol, ts, du
   ('192.168.10.13',  50003, '192.168.10.50', 443,   6, '2017-07-03 09:00:04', 1000, 'Ransomware'), -- etiqueta desconocida
   ('192.168.10.14',  50004, '192.168.10.50', 443,   6, NULL,                  1000, 'BENIGN');     -- timestamp nulo
 
--- ---------------------------------------------------------------------
 --  4) Carga con el procedimiento (lotes por hora con COMMIT): aquí se
 --     disparan la validación, las reglas, la respuesta y la auditoría
--- ---------------------------------------------------------------------
 CALL core.sp_cargar_dia('2017-07-03');
 
--- ---------------------------------------------------------------------
 --  5) Gestión de ejemplo (como haría un analista desde la web)
--- ---------------------------------------------------------------------
 -- El FLOOD de la copia de seguridad es un falso positivo: se descarta
 UPDATE seg.alertas SET estado = 'descartada' WHERE src_ip = '192.168.10.25';
 -- El escaneo ya se revisó

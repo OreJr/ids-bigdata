@@ -18,7 +18,8 @@ from pyspark.sql import functions as F
 from comun import ruta, crear_spark
 
 # Nombre normalizado (minúsculas, guiones bajos) -> posibles nombres en el CSV original.
-# Los de CIC-IDS2017 están escritos de memoria; los de CSE-CIC-IDS2018 (src_ip, tot_fwd_pkts...) NO están probados.
+# Los de CIC-IDS2017 siguen su documentación y los de CSE-CIC-IDS2018 (src_ip, tot_fwd_pkts...) no se han verificado
+# con los CSV originales.
 ALIAS = {
     "flow_id":     ["flow_id"],
     "src_ip":      ["source_ip", "src_ip"],

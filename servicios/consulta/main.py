@@ -56,7 +56,7 @@ app = FastAPI(
 )
 
 
-# ---------------------------------------------------------------- utilidades
+# utilidades
 def consultar(sql: str, params: tuple | dict = ()) -> list[dict]:
     with pool.connection() as conn:
         try:
@@ -84,7 +84,7 @@ def paginar(sql_base: str, params: dict, orden: str, pagina: int, tamano: int) -
     return {"total": total, "pagina": pagina, "tamano": tamano, "datos": datos}
 
 
-# ---------------------------------------------------------------- sistema y panel
+# sistema y panel
 @app.get("/salud", tags=["sistema"], summary="Comprueba la conexión a la base")
 def salud():
     una("SELECT 1 AS ok")
@@ -108,7 +108,7 @@ def panel():
     return kpis
 
 
-# ---------------------------------------------------------------- alertas
+# alertas
 @app.get("/alertas", tags=["alertas"], summary="Lista de alertas con filtros y paginación")
 def listar_alertas(
     estado: Estado | None = None,
@@ -168,7 +168,7 @@ def eliminar_alerta(id_alerta: int):
                     "Si se reevalúa su día con las mismas reglas, la alerta vuelve a aparecer."}
 
 
-# ---------------------------------------------------------------- bloqueos (CRUD completo)
+# bloqueos (CRUD completo)
 # Create  POST   /bloqueos          bloqueo manual
 # Read    GET    /bloqueos          lista (filtro activa/origen) · GET /bloqueos/{ip}
 # Update  PATCH  /bloqueos/{ip}     desbloquear / volver a bloquear / cambiar motivo
@@ -238,7 +238,7 @@ def eliminar_bloqueo(ip: str):
             "nota": "Si la IP vuelve a acumular alertas graves, el trigger de respuesta la bloqueará de nuevo."}
 
 
-# ---------------------------------------------------------------- reglas
+# reglas
 @app.get("/reglas", tags=["reglas"], summary="Reglas de detección y sus umbrales")
 def listar_reglas():
     return consultar("SELECT * FROM ref.reglas ORDER BY codigo")
@@ -276,7 +276,7 @@ def reevaluar(fecha: date):
             "alertas_despues": sum(r["alertas"] for r in despues), "por_regla": despues}
 
 
-# ---------------------------------------------------------------- catálogo de tipos de ataque (CRUD)
+# catálogo de tipos de ataque (CRUD)
 # Las protecciones viven en la base: la clave foránea de core.flujos impide borrar una etiqueta en
 # uso, y el trigger trg_proteger_tipo_ataque impide tocar BENIGN y DESCONOCIDA. Todo queda auditado.
 SISTEMA_ETIQUETAS = ("BENIGN", "DESCONOCIDA")
@@ -362,7 +362,7 @@ def eliminar_tipo(etiqueta: str):
     return {"eliminado": fila}
 
 
-# ---------------------------------------------------------------- parámetros (CRUD)
+# parámetros (CRUD)
 class NuevoParametro(BaseModel):
     clave: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$", examples=["retencion_dias"],
                        description="minúsculas, números y _; empieza por letra")
@@ -401,7 +401,7 @@ def eliminar_parametro(clave: str):
     return {"eliminado": fila}
 
 
-# ---------------------------------------------------------------- investigar IP
+# investigar IP
 @app.get("/ips/top", tags=["ips"], summary="IPs más peligrosas (vista seg.v_top_ips)")
 def top_ips(limite: int = Query(10, ge=1, le=100)):
     return consultar("SELECT * FROM seg.v_top_ips ORDER BY riesgo DESC, alertas DESC LIMIT %s", (limite,))
@@ -438,7 +438,7 @@ def refrescar_perfiles():
     return {"ips_con_perfil": una("SELECT count(*) AS n FROM core.mv_perfil_ip")["n"]}
 
 
-# ---------------------------------------------------------------- resúmenes y calidad
+# resúmenes y calidad
 @app.get("/resumen/{fecha}", tags=["resúmenes"], summary="Ataques etiquetados de un día (seg.fn_resumen_ataques)")
 def resumen_dia(fecha: date):
     return consultar("SELECT * FROM seg.fn_resumen_ataques(%s)", (fecha,))
@@ -457,7 +457,7 @@ def tasa_deteccion(desde: date, hasta: date):
     return una("SELECT * FROM seg.fn_tasa_deteccion(%s, %s)", (desde, hasta))
 
 
-# ---------------------------------------------------------------- pipeline y auditoría
+# pipeline y auditoría
 @app.get("/cargas", tags=["pipeline"], summary="Historial de cargas batch (vista seg.v_cargas)")
 def cargas():
     return consultar("SELECT * FROM seg.v_cargas ORDER BY inicio DESC")

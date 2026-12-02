@@ -1,5 +1,4 @@
-/* Fondo animado: una red de nodos que deriva despacio (estética de las
-   imágenes de referencia). Cuidados de rendimiento:
+/* Fondo animado: una red de nodos que deriva despacio. Cuidados de rendimiento:
    - cantidad de nodos según el tamaño de la ventana (36 a 80)
    - 30 cuadros por segundo como máximo y densidad de píxeles limitada a 1.5
    - sin sombras (shadowBlur es caro): el "brillo" es un segundo círculo translúcido

@@ -11,8 +11,8 @@ con los defectos típicos del dataset real, para poner a prueba la capa Silver d
   - filas duplicadas
   - decenas de columnas extra que el proyecto no usa
 
-IMPORTANTE: los nombres de columna están escritos de memoria. Compáralos con los de tu CSV real;
-si difieren, ajusta el diccionario ALIAS de spark/02_silver.py.
+IMPORTANTE: los nombres de columna siguen la documentación de CIC-IDS2017 y no se han verificado con los CSV
+originales; si difieren, hay que ajustar el diccionario ALIAS de spark/02_silver.py.
 
 Uso: python a_formato_cic.py --entrada flujos.csv --salida data/raw/Wednesday-WorkingHours.pcap_ISCX.csv
 """

@@ -1,8 +1,6 @@
-/* =====================================================================
-   IDS · Centro de monitoreo — estilos
+/* IDS · Centro de monitoreo — estilos
    Estética: red de nodos sobre fondo carbón. Rojo/coral = ataque,
-   azul = tráfico normal. Animaciones solo con transform/opacity (baratas).
-   ===================================================================== */
+   azul = tráfico normal. Animaciones solo con transform/opacity (baratas). */
 
 :root {
   --fondo: #141519;
@@ -73,7 +71,7 @@ a:hover { color: #fff; }
 .azul { color: var(--azul-claro); }
 ::selection { background: rgba(240, 106, 90, 0.35); }
 
-/* ---------------------------------------------------------------- layout */
+/* layout */
 .app {
   position: relative;
   z-index: 1;
@@ -205,7 +203,7 @@ a:hover { color: #fff; }
 .vista { padding: 26px 28px 48px; }
 .vista > * { animation: aparecer .45s var(--curva) both; }
 
-/* ---------------------------------------------------------------- tarjetas */
+/* tarjetas */
 .tarjeta {
   position: relative;
   background: var(--panel);
@@ -255,7 +253,7 @@ a:hover { color: #fff; }
 .ancho-total { grid-column: 1 / -1; }
 .separador { height: 18px; }
 
-/* ---------------------------------------------------------------- KPIs */
+/* KPIs */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 18px; }
 .kpi { padding: 16px 18px 14px; overflow: hidden; }
 .kpi .nombre { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--texto-2); }
@@ -278,7 +276,7 @@ a:hover { color: #fff; }
 }
 .kpi.latido .valor { animation: latido-texto .9s ease-out; }
 
-/* ---------------------------------------------------------------- mapa */
+/* mapa */
 .mapa-cont { position: relative; height: 430px; margin: 0 -8px; }
 .mapa-cont canvas { display: block; width: 100%; height: 100%; }
 .tooltip {
@@ -298,7 +296,7 @@ a:hover { color: #fff; }
 .leyenda i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .leyenda i.anillo { background: transparent; border: 1.5px solid var(--coral); box-shadow: 0 0 0 2px rgba(240,106,90,.25); }
 
-/* ---------------------------------------------------------------- feed en vivo */
+/* feed en vivo */
 .feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 470px; overflow: auto; }
 .feed li {
   display: grid;
@@ -322,7 +320,7 @@ a:hover { color: #fff; }
 .feed li.desbloqueo .bola { background: transparent; border: 2px solid var(--teal); }
 .vacio { padding: 26px 10px; text-align: center; color: var(--texto-3); font-size: 13px; }
 
-/* ---------------------------------------------------------------- gráficos */
+/* gráficos */
 .grafico svg { display: block; width: 100%; height: auto; overflow: visible; }
 .grafico .eje { font: 10.5px var(--mono); fill: var(--texto-3); }
 .grafico .rejilla-linea { stroke: var(--borde); stroke-dasharray: 2 5; }
@@ -362,7 +360,7 @@ a:hover { color: #fff; }
 .medidores { display: flex; gap: 22px; flex-wrap: wrap; justify-content: space-around; }
 .medidores .medidor { width: 128px; }
 
-/* ---------------------------------------------------------------- tablas */
+/* tablas */
 .tabla-cont { overflow-x: auto; margin: 0 -6px; }
 .tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tabla th {
@@ -407,7 +405,7 @@ a:hover { color: #fff; }
 .chip.regla-PORTSCAN { color: var(--azul-claro); border-color: rgba(143,208,245,.45); }
 .chip.usuario { color: var(--azul-claro); }
 
-/* ---------------------------------------------------------------- formularios */
+/* formularios */
 .filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
 .campo { display: flex; flex-direction: column; gap: 5px; }
 .campo > span { font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--texto-3); }
@@ -468,7 +466,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
   font-size: 13px; animation: aparecer .4s var(--curva);
 }
 
-/* ---------------------------------------------------------------- bloqueos */
+/* bloqueos */
 .bloqueos { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
 .bloqueo .ip { display: flex; align-items: center; gap: 14px; font: 600 19px var(--mono); margin-bottom: 10px; }
 .icono-bloqueo { position: relative; width: 30px; height: 30px; flex: none; }
@@ -485,7 +483,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
 .pestanas button { border: 0; background: none; padding: 6px 14px; border-radius: 7px; cursor: pointer; color: var(--texto-2); font-size: 13px; }
 .pestanas button.activa { background: rgba(88,166,227,.16); color: var(--azul-claro); }
 
-/* ---------------------------------------------------------------- reglas */
+/* reglas */
 .regla .codigo { font: 600 17px var(--mono); letter-spacing: .04em; }
 .regla .desc { color: var(--texto-2); font-size: 13.5px; margin: 6px 0 16px; min-height: 40px; }
 .regla .umbral { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
@@ -497,7 +495,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
 .cifra b { font: 600 34px/1.1 var(--mono); color: var(--azul-claro); }
 .cifra small { font: 11px var(--mono); color: var(--texto-3); text-transform: uppercase; letter-spacing: .12em; }
 
-/* ---------------------------------------------------------------- investigar IP */
+/* investigar IP */
 .buscador { display: flex; gap: 10px; margin-bottom: 18px; max-width: 520px; }
 .buscador input { flex: 1; font-size: 15px; padding: 11px 14px; }
 .sugerencias { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -508,7 +506,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
 .estadistica small { display: block; font: 10.5px var(--mono); color: var(--texto-3); text-transform: uppercase; letter-spacing: .12em; }
 .estadistica b { font: 600 18px var(--mono); }
 
-/* ---------------------------------------------------------------- simulador */
+/* simulador */
 .tipos-ataque { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tipo {
   text-align: left;
@@ -541,7 +539,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
 .banner-deteccion .icono-bloqueo { width: 22px; height: 22px; }
 .banner-deteccion.bloqueo { border-color: var(--salmon); background: rgba(240,106,90,.2); }
 
-/* ---------------------------------------------------------------- pipeline */
+/* pipeline */
 .diagrama svg { width: 100%; height: auto; display: block; }
 .diagrama .caja rect { fill: var(--campo); stroke: var(--borde-fuerte); rx: 9; }
 .diagrama .caja.bronce rect { stroke: #c98b5a; }
@@ -568,7 +566,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
 .cambio .despues { color: #8fe6d4; }
 .cambio .clave { color: var(--texto-2); }
 
-/* ---------------------------------------------------------------- toasts */
+/* toasts */
 .toasts { position: fixed; top: 74px; right: 22px; z-index: 50; display: flex; flex-direction: column; gap: 10px; width: min(360px, calc(100vw - 44px)); }
 .toast {
   position: relative;
@@ -596,7 +594,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
 .cargando-vista { display: flex; align-items: center; gap: 14px; color: var(--texto-2); font: 13px var(--mono); padding: 40px 4px; }
 .cargando-vista span { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--azul); border-right-color: transparent; animation: girar .8s linear infinite; }
 
-/* ---------------------------------------------------------------- animaciones */
+/* animaciones */
 @keyframes aparecer { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes aparecer-pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes girar { to { transform: rotate(360deg); } }
@@ -618,7 +616,7 @@ input[type=range] { accent-color: var(--coral); width: 100%; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
-/* ---------------------------------------------------------------- pantallas pequeñas */
+/* pantallas pequeñas */
 @media (max-width: 1180px) {
   .rejilla-panel { grid-template-columns: 1fr; }
   .rejilla-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

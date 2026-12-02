@@ -13,7 +13,7 @@ const TIPOS = {
 const DESTINO = "192.168.10.50";
 const ipAleatoria = () => `203.0.113.${1 + Math.floor(Math.random() * 254)}`;
 
-// ------------------------------------------------------------ escena animada
+// escena animada
 class Escena {
   constructor(canvas) {
     this.canvas = canvas;
@@ -156,7 +156,7 @@ class Escena {
   }
 }
 
-// ------------------------------------------------------------ vista
+// vista
 export async function montar(raiz) {
   const reglas = Object.fromEntries((await consulta("/reglas")).map((r) => [r.codigo, r]));
 

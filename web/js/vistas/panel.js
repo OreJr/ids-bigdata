@@ -87,7 +87,7 @@ export async function montar(raiz) {
     consulta("/alertas", { params: { tamano: 12 } }),
   ]);
 
-  // ---- KPIs
+  // KPIs
   contar(raiz.querySelector("#k-flujos"), panel.flujos);
   contar(raiz.querySelector("#k-alertas"), panel.alertas);
   contar(raiz.querySelector("#k-nuevas"), panel.alertas_nuevas);
@@ -106,16 +106,16 @@ export async function montar(raiz) {
     raiz.querySelector("#k-f1").textContent = "—";
   }
 
-  // ---- mapa
+  // mapa
   const mapa = new MapaAmenazas(raiz.querySelector("#mapa"), raiz.querySelector(".tooltip"));
   mapa.cargar(top);
 
-  // ---- actividad
+  // actividad
   const feed = raiz.querySelector("#feed");
   if (!ultimas.datos.length) feed.innerHTML = `<li class="vacio">Sin alertas todavía</li>`;
   for (const a of ultimas.datos) feed.append(itemFeed(a));
 
-  // ---- alertas por hora (últimas 24 horas con datos)
+  // alertas por hora (últimas 24 horas con datos)
   const porHora = new Map();
   for (const f of panel.alertas_por_hora) {
     if (!porHora.has(f.hora)) porHora.set(f.hora, {});
@@ -127,7 +127,7 @@ export async function montar(raiz) {
   const series = Object.keys(COLOR_REGLA).map((r) => ({ clave: r, nombre: NOMBRE_REGLA[r], color: COLOR_REGLA[r] }));
   barrasApiladas(raiz.querySelector("#g-horas"), grupos, series);
 
-  // ---- composición del tráfico
+  // composición del tráfico
   const porEtiqueta = new Map();
   let normal = 0, ataque = 0, sinEtiqueta = 0;
   for (const f of ataques) {
@@ -152,7 +152,7 @@ export async function montar(raiz) {
   barrasHorizontales(contTrafico.querySelector("#g-tipos"),
     [...porEtiqueta.entries()].sort((a, b) => b[1] - a[1]).map(([nombre, valor]) => ({ nombre, valor, color: COLOR.coral })));
 
-  // ---- top IPs
+  // top IPs
   barrasHorizontales(raiz.querySelector("#g-top"), top.slice(0, 8).map((f) => ({
     html: `${enlaceIp(f.src_ip)} ${f.bloqueada ? '<span class="chip sev-3">bloqueada</span>' : ""}
            <span class="atenuado" style="font-size:12px"> ${f.reglas.map(esc).join(" · ")}</span>`,
@@ -161,7 +161,7 @@ export async function montar(raiz) {
     color: Number(f.riesgo) >= 70 ? COLOR.rojo : Number(f.riesgo) >= 30 ? COLOR.coral : COLOR.azulClaro,
   })), { maximo: 100 });
 
-  // ---- en vivo
+  // en vivo
   const latir = (id) => { const el = raiz.querySelector(id).closest(".kpi"); el.classList.remove("latido"); void el.offsetWidth; el.classList.add("latido"); };
   const sumar = (id, n) => { const el = raiz.querySelector(id); contar(el, Number(el.dataset.valor ?? 0) + n, { duracion: 500 }); latir(id); };
 

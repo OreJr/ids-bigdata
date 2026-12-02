@@ -25,7 +25,7 @@ export async function api(servicio, ruta, { metodo = "GET", cuerpo, params } = {
 export const consulta = (ruta, opciones) => api("consulta", ruta, opciones);
 export const ingesta = (ruta, opciones) => api("ingesta", ruta, opciones);
 
-// ---------------------------------------------------------------- bus de eventos
+// bus de eventos
 const oyentes = new Map();
 
 export function on(evento, fn) {
@@ -40,7 +40,7 @@ export function emitir(evento, datos) {
   }
 }
 
-// ---------------------------------------------------------------- WebSocket
+// WebSocket
 // Mensajes del notificador: {"canal": "alertas_nuevas" | "bloqueos" | "sistema", "datos": {...}}
 export function conectarWS() {
   let intentos = 0;

@@ -1,4 +1,3 @@
--- =====================================================================
 --  EVENTOS EN TIEMPO REAL (LISTEN / NOTIFY)
 --  Cuando aparecen alertas nuevas o cambia la lista de bloqueo, PostgreSQL
 --  avisa por un "canal". El microservicio notificador hace LISTEN en esos
@@ -15,7 +14,6 @@
 --                    {"tipo":"lote_alertas", cantidad, por_regla}
 --    bloqueos        {"tipo":"bloqueo", operacion, ip, activa, origen, motivo, alertas, alerta_id}
 --                    (operacion = INSERT | UPDATE | DELETE; en DELETE, activa = false)
--- =====================================================================
 
 CREATE OR REPLACE FUNCTION seg.tg_alertas_notificar() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

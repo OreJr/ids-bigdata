@@ -95,7 +95,7 @@ def main():
     spark.stop()
 
     if a.llamar_procedimiento:
-        # OJO: no usar "with conexion()": desde psycopg2 2.9, "with" abre una transacción aunque haya
+        # Importante: no usar "with conexion()": desde psycopg2 2.9, "with" abre una transacción aunque haya
         # autocommit, y un CALL cuyo cuerpo hace COMMIT falla con "invalid transaction termination".
         import psycopg2
         c = conexion()

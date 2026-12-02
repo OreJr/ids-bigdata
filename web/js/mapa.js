@@ -56,7 +56,7 @@ export class MapaAmenazas {
       : bucle((t, dt) => { if (!this.visible) return; this.t = t; this.actualizar(dt); this.dibujar(); }, 40);
   }
 
-  // ------------------------------------------------------------ datos
+  // datos
   /** top: filas de /ips/top (src_ip, riesgo, severidad_max, alertas, bloqueada) */
   cargar(top) {
     const centro = (RANURAS - 1) / 2;
@@ -124,7 +124,7 @@ export class MapaAmenazas {
     this.canvas.removeEventListener("click", this._clic);
   }
 
-  // ------------------------------------------------------------ geometría
+  // geometría
   dimensionar() {
     const { ctx, W, H } = ajustarCanvas(this.canvas, 2);
     Object.assign(this, { ctx, W, H });
@@ -167,7 +167,7 @@ export class MapaAmenazas {
     this.particulas.push({ n, t: inicio, v: velocidad, tam: n.ataque ? 1.6 + Math.random() * 1.2 : 1.2 });
   }
 
-  // ------------------------------------------------------------ animación
+  // animación
   actualizar(dt) {
     const f = dt / 25;
     for (const n of this.nodos) {
@@ -288,7 +288,7 @@ export class MapaAmenazas {
     ctx.fillText("192.168.10.0/24", hub.x, hub.y + 62);
   }
 
-  // ------------------------------------------------------------ interacción
+  // interacción
   alMover(e) {
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left, y = e.clientY - rect.top;

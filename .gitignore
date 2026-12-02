@@ -16,7 +16,3 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
-.claude/settings.local.json
-
-# Notas privadas de trabajo con el asistente (no se comparten)
-CLAUDE.md

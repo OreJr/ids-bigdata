@@ -1,6 +1,4 @@
--- =====================================================================
 --  FUNCIONES
--- =====================================================================
 
 -- Puntaje de riesgo de una IP (0 a 100): suma de severidades de sus alertas + recargo si está bloqueada
 CREATE OR REPLACE FUNCTION seg.fn_riesgo_ip(
@@ -70,9 +68,7 @@ LANGUAGE sql STABLE AS $$
     FROM c;
 $$;
 
--- =====================================================================
 --  PROCEDIMIENTOS
--- =====================================================================
 
 -- Carga un día desde staging hacia core, hora por hora, con COMMIT por lote.
 -- Las filas inválidas van a staging.rechazados con el motivo.

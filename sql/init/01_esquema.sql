@@ -1,15 +1,11 @@
--- =====================================================================
 --  IDS Big Data · Esquema (PostgreSQL 16)
 --  Capas: ref (catálogos) · staging (entrada) · core (datos) · seg (seguridad)
--- =====================================================================
 CREATE SCHEMA IF NOT EXISTS ref;
 CREATE SCHEMA IF NOT EXISTS staging;
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS seg;
 
--- ---------------------------------------------------------------------
 --  ref: catálogos y parámetros (se auditan con triggers)
--- ---------------------------------------------------------------------
 CREATE TABLE ref.tipo_ataque (
   -- sin "/" (va en la URL de la API) y de 1 a 60 caracteres
   etiqueta  text PRIMARY KEY CHECK (etiqueta ~ '^[^/]{1,60}$'),
@@ -56,9 +52,7 @@ CREATE TABLE ref.parametros (
 );
 INSERT INTO ref.parametros VALUES ('bloqueo_min_alertas', '3');
 
--- ---------------------------------------------------------------------
 --  staging: entrada desde Spark (sin índices ni registro WAL: carga rápida)
--- ---------------------------------------------------------------------
 CREATE UNLOGGED TABLE staging.flujos (
   flow_id     text,
   src_ip      text,
@@ -80,9 +74,8 @@ CREATE UNLOGGED TABLE staging.flujos (
   ack         integer,
   etiqueta    text
 );
--- ---------------------------------------------------------------------
+
 --  core: cargas batch y flujos de red (particionados por día)
--- ---------------------------------------------------------------------
 -- Una fila por cada ejecución de core.sp_cargar_dia. filas_cargadas y
 -- filas_rechazadas son el resultado de ESA carga en el momento en que terminó
 -- (los flujos pueden purgarse después; el historial no debe cambiar).
@@ -167,9 +160,7 @@ GROUP BY src_ip
 WITH NO DATA;
 CREATE UNIQUE INDEX uq_mv_perfil_ip ON core.mv_perfil_ip (src_ip);
 
--- ---------------------------------------------------------------------
 --  seg: alertas, respuesta automática y auditoría
--- ---------------------------------------------------------------------
 CREATE TABLE seg.alertas (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   creada_en   timestamptz NOT NULL DEFAULT now(),

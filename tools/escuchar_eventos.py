@@ -2,9 +2,9 @@
 Escucha los canales de eventos de PostgreSQL (LISTEN) y muestra cada aviso.
 
 Sirve para probar los triggers de 04_eventos.sql y es el prototipo del
-microservicio notificador (que en vez de imprimir reenviará por WebSocket).
+microservicio notificador (que, en vez de imprimir, reenvía cada aviso por WebSocket).
 
-Claves para que NOTIFY llegue (causas típicas de "no me llega nada"):
+Claves para que NOTIFY llegue (causas típicas de que no llegue ningún aviso):
   1. La conexión debe estar en AUTOCOMMIT. Con psycopg2, por defecto cada
      sentencia abre una transacción; un LISTEN dentro de una transacción sin
      COMMIT NO queda registrado, y el listener nunca recibe nada.

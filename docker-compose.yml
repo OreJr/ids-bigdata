@@ -3,7 +3,7 @@
 name: ids-bigdata
 
 services:
-  # ---------------- Capa de servicio: base relacional con triggers, funciones y procedimientos
+  # Capa de servicio: base relacional con triggers, funciones y procedimientos
   postgres:
     image: postgres:16
     container_name: ids-postgres
@@ -34,7 +34,7 @@ services:
       retries: 10
     restart: unless-stopped   # vuelve solo al arrancar Docker (salvo que lo hayas parado tú)
 
-  # ---------------- Procesamiento: Spark (PySpark) con Jupyter
+  # Procesamiento: Spark (PySpark) con Jupyter
   spark:
     image: quay.io/jupyter/pyspark-notebook:latest
     container_name: ids-spark
@@ -54,7 +54,7 @@ services:
       - ./data:/home/jovyan/data           # data/raw (CSV originales) y data/lake (Bronze/Silver/Gold)
     mem_limit: 10g
 
-  # ---------------- Consumo: dashboards
+  # Consumo: dashboards
   metabase:
     image: metabase/metabase:latest
     container_name: ids-metabase
@@ -69,7 +69,7 @@ services:
         condition: service_healthy
     mem_limit: 2g
 
-  # ---------------- Microservicios (FastAPI). No publican puertos: se entra por el gateway.
+  # Microservicios (FastAPI). No publican puertos: se entra por el gateway.
   svc-ingesta:
     build: ./servicios/ingesta
     container_name: ids-svc-ingesta
@@ -106,7 +106,7 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
-  # ---------------- Gateway: único punto de entrada -> http://localhost:8080
+  # Gateway: único punto de entrada -> http://localhost:8080
   gateway:
     image: nginx:1.27-alpine
     container_name: ids-gateway

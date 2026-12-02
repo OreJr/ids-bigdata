@@ -72,7 +72,7 @@ app = FastAPI(
 )
 
 
-# ---------------------------------------------------------------- modelos
+# modelos
 class Flujo(BaseModel):
     """Un flujo de red (resumen de una conversación entre dos equipos)."""
     ts: datetime | None = Field(None, description="Momento del flujo (UTC). Si falta, se usa la hora actual.")
@@ -105,7 +105,7 @@ class RespuestaIngesta(BaseModel):
     milisegundos: float
 
 
-# ---------------------------------------------------------------- utilidades
+# utilidades
 def _utc(ts: datetime | None) -> datetime:
     """Normaliza a UTC sin zona horaria (así se guarda core.flujos.ts)."""
     if ts is None:
@@ -193,7 +193,7 @@ def _insertar(flujos: list[Flujo]) -> RespuestaIngesta:
                             milisegundos=round((time.perf_counter() - inicio) * 1000, 1))
 
 
-# ---------------------------------------------------------------- endpoints
+# endpoints
 @app.get("/salud", tags=["sistema"], summary="Comprueba la conexión a la base")
 def salud():
     with pool.connection() as conn:

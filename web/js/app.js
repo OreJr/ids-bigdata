@@ -58,7 +58,7 @@ async function navegar() {
   }
 }
 
-// ---------------------------------------------------------------- elementos globales
+// elementos globales
 const fondo = iniciarFondo(document.getElementById("fondo"));
 
 const reloj = document.getElementById("reloj");

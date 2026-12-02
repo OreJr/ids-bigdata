@@ -2,7 +2,7 @@
 GOLD · agregados listos para el negocio y para el modelo.
   gold/perfil_ip_minuto   una fila por (día, minuto, IP de origen): flujos, puertos y destinos distintos, bytes, ataques
   gold/resumen_dia        una fila por (día, etiqueta): flujos, IP de origen, bytes
-Estas tablas alimentan los dashboards y, en la fase 4, el modelo de Spark MLlib.
+Estas tablas alimentan los dashboards y servirían de entrada a un modelo de Spark MLlib.
 
 Uso:  python 03_gold.py
 """

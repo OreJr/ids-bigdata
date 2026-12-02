@@ -1,7 +1,5 @@
--- =====================================================================
 --  Demostración de funciones, procedimientos y triggers
 --  Ejecutar después de cargar un día:   CALL core.sp_cargar_dia('2017-07-05');
--- =====================================================================
 
 -- 1) Alertas generadas por los triggers de reglas
 SELECT regla, count(*) AS alertas, sum(flujos) AS flujos_cubiertos

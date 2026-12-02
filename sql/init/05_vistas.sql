@@ -1,8 +1,6 @@
--- =====================================================================
 --  VISTAS para la API de consulta y para Metabase.
 --  Una vista es una consulta guardada con nombre: se lee como una tabla,
 --  pero siempre muestra los datos actuales.
--- =====================================================================
 
 -- Alertas por día y regla
 CREATE OR REPLACE VIEW seg.v_alertas_diarias AS

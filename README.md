@@ -10,24 +10,6 @@ industria, sobre el dataset **CIC-IDS2017** (flujos de red etiquetados como trá
 - **Página web**: panel de monitoreo tipo SOC con mapa de amenazas y alertas en vivo → **http://localhost:8080**
 - **Big data**: data lake con capas *medallion* (Bronze → Silver → Gold) procesado con **Spark**.
 
-## Arquitectura (Lambda)
-
-```
- CAPA BATCH (Spark)                                      CAPA DE VELOCIDAD
- CSV crudo → Bronze → Silver → Gold                      flujos en vivo / simulador
-    (Parquet en ./data/lake)  │                                   │
-                              │ JDBC                         svc-ingesta
-                              ▼                                   │
-                PostgreSQL 16:  staging ──sp_cargar_dia──► core.flujos ◄┘
-                                                              │ triggers (reglas)
-                                                              ▼
-                                   seg.alertas ──► bloqueo automático ──► auditoría
-                                        │ NOTIFY
- CAPA DE SERVICIO                       ▼
-   Navegador ◄── gateway nginx :8080 ◄── svc-notificador (WebSocket)
-                       │
-                       └─► svc-consulta (API REST) ──► PostgreSQL
-```
 
 - **Batch**: Spark limpia el CSV por capas y lo carga a PostgreSQL; un procedimiento lo pasa a la tabla final
   y los triggers generan las alertas.
@@ -66,8 +48,8 @@ docker compose exec spark spark-submit --packages org.postgresql:postgresql:42.7
 docker compose exec postgres psql -U ids -d ids -f /sql/04_indices.sql
 ```
 
-Listo: abre **http://localhost:8080**. Para ver la detección en tiempo real, entra en **Simulador en vivo** y lanza
-un ataque (tres ataques con la misma IP provocan un bloqueo automático).
+Al terminar, la web queda en **http://localhost:8080**. La detección en tiempo real se ve en **Simulador en vivo**
+lanzando un ataque (tres ataques con la misma IP provocan un bloqueo automático).
 
 | Dirección | Qué es |
 |---|---|
@@ -83,19 +65,19 @@ Otros comandos útiles:
 
 ```powershell
 docker compose exec postgres psql -U ids -d ids -f /sql/05_demo.sql   # demostración (deja el umbral de PORTSCAN en 80)
-docker compose exec postgres psql -U ids -d ids                       # consola SQL (usa \pset pager off)
+docker compose exec postgres psql -U ids -d ids                       # consola SQL (con \pset pager off)
 docker compose stop                                                    # apagar sin borrar nada
 docker compose down -v                                                 # borrar TODO, incluida la base (empezar de cero)
 ```
 
-- Recargar un día ya cargado: añade `--reemplazar` al paso `04_cargar_postgres.py`. Sin `--reemplazar`, si el día ya
+- Recargar un día ya cargado: se añade `--reemplazar` al paso `04_cargar_postgres.py`. Sin `--reemplazar`, si el día ya
   está cargado el script se detiene al principio (unos segundos, sin arrancar Spark ni copiar nada) y retira de
   `staging` cualquier resto de un intento anterior. Si el procedimiento rechaza la carga, o el día no tiene datos en
   Silver, tampoco deja nada en `staging`.
 - PostgreSQL, los microservicios y el gateway tienen `restart: unless-stopped`: si Docker Desktop arranca con Windows,
   la web vuelve sola tras reiniciar el equipo. Spark y Metabase no, para no ocupar memoria si no se usan.
-- `sql/init/` solo se ejecuta cuando el volumen de PostgreSQL está vacío. Si cambias esos archivos, aplica el cambio a
-  mano o empieza de cero con `docker compose down -v`.
+- `sql/init/` solo se ejecuta cuando el volumen de PostgreSQL está vacío. Tras cambiar esos archivos, el cambio se aplica a
+  mano o se empieza de cero con `docker compose down -v`.
 
 ## Estructura
 
@@ -120,7 +102,7 @@ servicios/                Microservicios FastAPI (cada uno con main.py, Dockerfi
 gateway/nginx.conf        Único punto de entrada (puerto 8080): web + /api/... + /ws
 web/                      Página web: HTML, CSS y JavaScript sin librerías (módulos ES)
 tools/                    generar_sintetico.py, a_formato_cic.py, escuchar_eventos.py (prueba de NOTIFY)
-docs/                     Entregables: documento_proyecto.pdf (4 páginas; fuente .html), diagrama_er.png, arquitectura.png
+docs/                     Diagramas: diagrama_er.png (modelo entidad-relación) y arquitectura.png
 data/raw/                 CSV de entrada (sintéticos o los originales de CIC-IDS2017)
 data/lake/                Se crea solo: bronze/ silver/ gold/ quarantine/
 ```
@@ -214,29 +196,25 @@ y se apagan con "reducir movimiento"): medido, ~6 % del hilo principal y < 3 ms 
 Los falsos negativos son los ataques que las reglas no pueden ver por diseño (DDoS repartido entre varias IP, ataques
 web de bajo volumen, bot). Ese hueco es el argumento para añadir un modelo de machine learning como segunda capa.
 
-Pruebas anteriores con más volumen (1 M de filas, PostgreSQL nativo): carga en 13 s; los triggers por sentencia
-cuestan ~6 % de la carga; los índices llevan una consulta por IP y hora de 91 ms a 2,5 ms; la purga de días es
-instantánea por particiones.
-
-## Lecciones de diseño (útiles para el informe)
+## Lecciones de diseño 
 - **Triggers por sentencia con tablas de transición** (`REFERENCING NEW TABLE`): examinan el lote completo de una vez.
-  Un trigger de bloqueo *por fila* se disparaba 27 veces con el mismo efecto y llenaba la auditoría de ruido.
+  Un trigger de bloqueo *por fila* se dispararía una vez por alerta con el mismo efecto y llenaría la auditoría de ruido.
 - **Índices después de la carga masiva**, no antes.
 - **Una caché nunca es la verdad**: `svc-ingesta` recuerda qué particiones diarias ya creó y qué etiquetas existen; si
   la base se recrea, o el catálogo cambia desde la web, esa memoria miente ("no partition of relation flujos found for
-  row", o rechazar una etiqueta recién creada). Ahora, ante esos casos, vuelve a leer la base y reintenta una vez.
+  row", o rechazar una etiqueta recién creada). Ante esos casos, vuelve a leer la base y reintenta una vez.
 - **Las protecciones van en la base, no en la web**: claves foráneas, `CHECK` y triggers de protección impiden borrar
   una etiqueta en uso, tocar los datos del sistema o guardar un `bloqueo_min_alertas` que no sea un entero (el trigger
   de respuesta lo convierte a número: un valor como "tres" haría fallar cada alerta).
 - **Avisar solo de lo que cambia**: el aviso de bloqueos compara las filas antes y después (`OLD TABLE`); si no, vaciar
-  el enlace a una alerta borrada aparecía en la web como "IP bloqueada".
+  el enlace a una alerta borrada aparecería en la web como "IP bloqueada".
 - **nginx resuelve los nombres de los servicios en cada petición** (`resolver 127.0.0.11` + variables): si no, guarda la
   IP del arranque y, al recrear un microservicio, el gateway responde 502 hasta reiniciarlo.
 - **Sin partición `DEFAULT`**: un dato fuera de rango falla con un error claro.
 - **`COMMIT` dentro del procedimiento** (cada hora): un fallo a mitad no pierde el trabajo ya confirmado.
 - **LISTEN necesita autocommit**: un `LISTEN` dentro de una transacción sin COMMIT no se registra y nunca llega
   ningún aviso. Además, `NOTIFY` se entrega solo al hacer COMMIT y solo a quien ya estaba escuchando.
-- **Pools de conexiones con comprobación**: sin `check`, tras reiniciar PostgreSQL los servicios devolvían errores
+- **Pools de conexiones con comprobación**: sin `check`, tras reiniciar PostgreSQL los servicios devolverían errores
   usando conexiones muertas.
 - **psycopg2 ≥ 2.9**: `with conexion:` abre una transacción aunque haya autocommit, y un `CALL` cuyo cuerpo hace
   `COMMIT` falla. Por eso `04_cargar_postgres.py` abre y cierra la conexión a mano.
@@ -246,7 +224,7 @@ instantánea por particiones.
   `--packages`.
 
 ## Cómo pasar al dataset real (CIC-IDS2017)
-Copia los CSV de la versión *TrafficLabelling* (traen IP y marca de tiempo) a `data/raw/` y ejecuta el pipeline,
+Se copian los CSV de la versión *TrafficLabelling* (traen IP y marca de tiempo) a `data/raw/` y se ejecuta el pipeline,
 un `04_cargar_postgres.py --dia AAAA-MM-DD` por cada día (3 al 7 de julio de 2017). La capa **Silver** selecciona y
 renombra las columnas:
 
@@ -267,12 +245,13 @@ renombra las columnas:
 - **No probado con el dataset real**: los nombres de columna (diccionario `ALIAS` de `02_silver.py`) se escribieron
   según la documentación de CIC-IDS2017. Si un CSV difiere, `02_silver.py` falla con un mensaje que lista las columnas
   disponibles y basta con ajustar `ALIAS`. Con datos reales también habrá que afinar los umbrales.
-- El data lake está en una carpeta local (`./data/lake`, Parquet). MinIO se retiró porque dejó de publicar imágenes
-  públicas; pasar a un almacenamiento de objetos S3 requeriría configurar S3A en Spark.
+- El data lake está en una carpeta local (`./data/lake`, Parquet); pasar a un almacenamiento de objetos S3 requeriría
+  configurar S3A en Spark.
 - La base `airflow` está creada pero Airflow aún no orquesta el pipeline; los dashboards de Metabase están por hacer.
 - Al leer el CSV, Spark avisa de `FileNotFoundException ... *.csv` y de la columna repetida `Fwd Header Length`;
   ambos avisos son inofensivos.
-- CIC-IDS2017 tiene errores documentados y ataques generados en laboratorio: conviene mencionarlo en el informe.
+- CIC-IDS2017 tiene errores documentados y ataques generados en laboratorio: conviene tenerlo en cuenta al interpretar
+  los resultados.
 
 ## Siguientes pasos posibles
 1. Probar con el CIC-IDS2017 real y afinar `ALIAS` y umbrales.
